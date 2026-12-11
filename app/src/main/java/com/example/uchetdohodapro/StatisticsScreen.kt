@@ -185,6 +185,19 @@ fun StatisticsScreen() {
 
         Spacer(Modifier.height(24.dp))
 
+        val sideJobs = days.filter { it.isSideJob }
+        if (sideJobs.isNotEmpty()) {
+            Card(modifier = Modifier.fillMaxWidth().seasonalCard(18.dp), shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = StatsPanel)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("ПОДРАБОТКИ", color = Color(0xFF66B7EF), fontWeight = FontWeight.Bold)
+                    Text(statsMoney(sideJobs.sumOf { it.calculateIncome() }), color = StatsGreen, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("Рабочих дней: ${uniqueWorkDayCount(sideJobs)}", color = StatsText)
+                    Text("Включено в общий заработок, но не в доход вахт.", color = StatsSecondary, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
         RecordsPanel(data)
         GroupIncomePanel(days, includeRecords = true)
         Spacer(Modifier.height(24.dp))

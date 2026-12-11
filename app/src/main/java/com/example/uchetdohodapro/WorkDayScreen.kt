@@ -82,6 +82,7 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
     val activeShiftId = availableShifts.firstOrNull { it.isActive }?.id
     var automaticShift by remember { mutableStateOf(initialShiftId == null) }
     var selectedShiftId by remember { mutableStateOf<Long?>(initialShiftId) }
+    var isSideJob by remember { mutableStateOf(false) }
     var showShiftPicker by remember { mutableStateOf(false) }
 
     // Порядковые номера вахт.
@@ -118,7 +119,7 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
         }
     }
 
-    val targetShiftId = if (automaticShift) activeShiftId else selectedShiftId
+    val targetShiftId = if (isSideJob) null else if (automaticShift) activeShiftId else selectedShiftId
 
     val income = dayFromInput(date, listOf(picks, weight, volume, boxes, hours), tariffs ?: TariffEntity(), targetShiftId).calculateIncome()
 
@@ -140,12 +141,10 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
             Text("← Назад")
         }
 
-        Text(
-            "НОВЫЙ РАБОЧИЙ ДЕНЬ",
-            color = Color(0xFFFF9800),
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
+        DayEditorHeader("НОВЫЙ РАБОЧИЙ ДЕНЬ", isSideJob, !saving && !saved, true) {
+            isSideJob = it
+            error = ""
+        }
 
         Card(
             colors = CardDefaults.cardColors(
@@ -167,14 +166,16 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
                 Spacer(Modifier.height(6.dp))
 
                 Text(
-                    if (targetShiftId != null) {
+                    if (isSideJob) {
+                        "Подработка"
+                    } else if (targetShiftId != null) {
                         "Вахта №${
                             shiftNumber(targetShiftId) ?: "—"
                         }"
                     } else {
-                        "Нет активной вахты"
+                        "Без привязки к вахте"
                     },
-                    color = if (targetShiftId != null) {
+                    color = if (isSideJob) { SideJobBlue } else if (targetShiftId != null) {
                         Color(0xFF43D17D)
                     } else {
                         Color(0xFFFF9800)
@@ -186,7 +187,9 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
                 Spacer(Modifier.height(4.dp))
 
                 Text(
-                    if (targetShiftId != null) {
+                    if (isSideJob) {
+                        "Заработок от подработки учитывается отдельно от вахты."
+                    } else if (targetShiftId != null) {
                         "Рабочий день будет привязан к этой вахте."
                     } else {
                         "Рабочий день сохранится без привязки к вахте."
@@ -197,7 +200,7 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
             }
         }
 
-        OutlinedButton(enabled = !saving, onClick = { showShiftPicker = true }) {
+        if (!isSideJob) OutlinedButton(enabled = !saving && !saved, onClick = { showShiftPicker = true }) {
             Text("Изменить привязку к вахте")
         }
 
@@ -215,54 +218,25 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
             modifier = Modifier.fillMaxWidth()
         )
 
-        WorkDayNumberField(
-            "Пики",
-            picks,
-            {
-                picks = it
+        Text("Раздел", color = Color(0xFFFF8A24), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        val currentRates = tariffs ?: TariffEntity()
+        DayMetricGrid(
+            metrics = standardDayMetricInputs(
+                listOf(picks, weight, volume, boxes, hours),
+                listOf(currentRates.picksRate, currentRates.weightRate, currentRates.volumeRate, currentRates.boxesRate, currentRates.hoursRate),
+                tariffs != null
+            ),
+            enabled = !saving,
+            onValueChange = { index, value ->
+                when (index) {
+                    0 -> picks = value
+                    1 -> weight = value
+                    2 -> volume = value
+                    3 -> boxes = value
+                    4 -> hours = value
+                }
                 saved = false
-            },
-            enabled = !saving
-        )
-
-        WorkDayNumberField(
-            "Вес",
-            weight,
-            {
-                weight = it
-                saved = false
-            },
-            enabled = !saving
-        )
-
-        WorkDayNumberField(
-            "Объём",
-            volume,
-            {
-                volume = it
-                saved = false
-            },
-            enabled = !saving
-        )
-
-        WorkDayNumberField(
-            "Боксы",
-            boxes,
-            {
-                boxes = it
-                saved = false
-            },
-            enabled = !saving
-        )
-
-        WorkDayNumberField(
-            "Часы",
-            hours,
-            {
-                hours = it
-                saved = false
-            },
-            enabled = !saving
+            }
         )
 
         Card(
@@ -305,7 +279,9 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
 
         if (saved) {
             Text(
-                if (savedShiftId != null) {
+                if (isSideJob) {
+                    "Подработка сохранена!"
+                } else if (savedShiftId != null) {
                     "Рабочий день сохранён в вахту №${
                         shiftNumber(savedShiftId) ?: "—"
                     }!"
@@ -386,9 +362,9 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
                                 // Получаем внутренний ID
                                 // активной вахты из базы данных.
                                 val shiftId =
-                                    if (automaticShift) dao.getActiveShift()?.id else selectedShiftId
+                                    if (isSideJob) null else if (automaticShift) dao.getActiveShift()?.id else selectedShiftId
 
-                                dao.insertWorkDay(draft.copy(shiftId = shiftId))
+                                dao.insertWorkDay(draft.copy(shiftId = shiftId, isSideJob = isSideJob))
 
                                 savedShiftId = shiftId
                                 saved = true
@@ -427,13 +403,13 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
     }
     if (showShiftPicker) {
         AlertDialog(onDismissRequest = { showShiftPicker = false },
-            title = { Text("Привязка рабочего дня") },
+            title = { Text("Выбрать вахту") },
             text = {
                 Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState())) {
-                    TextButton(onClick = { automaticShift = true; saved = false; showShiftPicker = false }) { Text("Активная вахта автоматически") }
-                    TextButton(onClick = { automaticShift = false; selectedShiftId = null; saved = false; showShiftPicker = false }) { Text("Без привязки") }
+                    TextButton(onClick = { automaticShift = true; isSideJob = false; saved = false; showShiftPicker = false }) { Text("Активная вахта автоматически") }
+                    TextButton(onClick = { automaticShift = false; selectedShiftId = null; isSideJob = false; saved = false; showShiftPicker = false }) { Text("Без привязки к вахте") }
                     availableShifts.sortedBy { it.id }.forEach { shift ->
-                        TextButton(onClick = { automaticShift = false; selectedShiftId = shift.id; saved = false; showShiftPicker = false }) {
+                        TextButton(onClick = { automaticShift = false; selectedShiftId = shift.id; isSideJob = false; saved = false; showShiftPicker = false }) {
                             Text("Вахта №${shiftNumber(shift.id)}: ${shift.startDate} — ${shift.endDate ?: "идёт"}")
                         }
                     }
@@ -441,27 +417,5 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
             },
             confirmButton = { TextButton(onClick = { showShiftPicker = false }) { Text("Закрыть") } })
     }
-}
-
-@Composable
-private fun WorkDayNumberField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    enabled: Boolean = true
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = {
-            Text(label)
-        },
-        singleLine = true,
-        enabled = enabled,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Decimal
-        ),
-        modifier = Modifier.fillMaxWidth()
-    )
 }
 

@@ -622,13 +622,10 @@ private fun HomeScreen(
                             verticalAlignment =
                                 Alignment.CenterVertically
                         ) {
-                            Text(
-                                day.date,
-                                color = MainText,
-                                fontSize = 15.sp,
-                                fontWeight =
-                                    FontWeight.SemiBold
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(day.date, color = MainText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                if (day.isSideJob) Text("Подработка", color = Color(0xFF66B7EF), fontSize = 12.sp)
+                            }
 
                             Text(
                                 money(day.calculateIncome()),
@@ -770,6 +767,8 @@ private fun ProfileScreen(
         }
         Spacer(Modifier.height(14.dp))
         MoneyOperationsPanel()
+        Spacer(Modifier.height(14.dp))
+        SettlementProfileCard()
         Spacer(Modifier.height(20.dp))
         UpdateHistoryEntry(onClick = onUpdateHistoryClick)
     }

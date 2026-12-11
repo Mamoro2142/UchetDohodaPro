@@ -25,6 +25,7 @@ import com.example.uchetdohodapro.data.parseNonNegativeNumber
 import com.example.uchetdohodapro.data.editableNumber
 import com.example.uchetdohodapro.data.WorkDatabase
 import com.example.uchetdohodapro.data.WorkDayEntity
+import com.example.uchetdohodapro.data.groups
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -49,6 +50,13 @@ fun WorkHistoryScreen() {
     val data = LocalIncomeSnapshot.current
     val days = data.days
     val shifts = data.shifts
+    var dayFilter by remember { mutableStateOf(0) }
+    val visibleDays = when (dayFilter) {
+        1 -> days.filter { it.shiftId != null }
+        2 -> days.filter { it.shiftId == null && !it.isSideJob }
+        3 -> days.filter { it.isSideJob }
+        else -> days
+    }
 
     // Единая нумерация существующих вахт: 1, 2, 3...
     // ID в базе данных не изменяем.
@@ -171,16 +179,26 @@ fun WorkHistoryScreen() {
             Spacer(Modifier.height(12.dp))
 
             Text(
-                "Нажми на рабочий день, чтобы изменить его или выбрать вахту.",
+                "Нажми на рабочий день, чтобы изменить его или выбрать тип дня.",
                 color = HistoryMuted,
                 fontSize = 12.sp
             )
 
             Spacer(Modifier.height(14.dp))
 
-            if (days.isEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Все", 1 to "Вахта").forEach { (id, label) ->
+                    FilterChip(selected = dayFilter == id, onClick = { dayFilter = id }, label = { Text(label) })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(2 to "Без вахты", 3 to "Подработки").forEach { (id, label) ->
+                    FilterChip(selected = dayFilter == id, onClick = { dayFilter = id }, label = { Text(label) })
+                }
+            }
+            if (visibleDays.isEmpty()) {
                 Text(
-                    "Пока нет сохранённых рабочих дней.",
+                    "Нет рабочих дней в этой категории.",
                     color = HistoryMuted
                 )
             } else {
@@ -189,7 +207,7 @@ fun WorkHistoryScreen() {
                         Arrangement.spacedBy(10.dp)
                 ) {
                     items(
-                        days,
+                        visibleDays,
                         key = { it.id }
                     ) { day ->
                         WorkHistoryCard(
@@ -283,6 +301,7 @@ private fun WorkHistoryCard(
     shiftNumbers: Map<Long, Int>,
     onClick: () -> Unit
 ) {
+    val groups = remember(day) { day.groups() }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -303,6 +322,13 @@ private fun WorkHistoryCard(
                 fontWeight = FontWeight.Bold
             )
 
+            Spacer(Modifier.height(4.dp))
+            Text(
+                groups.joinToString(", ") { it.name },
+                color = HistoryOrange,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(Modifier.height(6.dp))
 
             Text(
@@ -315,13 +341,17 @@ private fun WorkHistoryCard(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                if (day.shiftId != null) {
+                if (day.isSideJob) {
+                    "Подработка"
+                } else if (day.shiftId != null) {
                     shiftNumbers[day.shiftId]?.let { "Вахта №$it" }
                         ?: "Вахта недоступна"
                 } else {
                     "Без привязки к вахте"
                 },
-                color = if (day.shiftId != null) {
+                color = if (day.isSideJob) {
+                    Color(0xFF66B7EF)
+                } else if (day.shiftId != null) {
                     HistoryOrange
                 } else {
                     HistoryMuted
@@ -332,8 +362,9 @@ private fun WorkHistoryCard(
 
             Spacer(Modifier.height(8.dp))
 
-            if (day.groupsJson != null) { GroupedDayBreakdown(day) } else {
-            Text("Раздел", color = HistoryOrange, fontSize = 13.sp)
+            if (day.groupsJson != null) {
+                GroupedDayBreakdown(day, showGroupHeaders = groups.size > 1)
+            } else {
             if (day.picks != null) {
                 Text(
                     "Пики: ${day.picks}",
@@ -418,6 +449,8 @@ internal fun WorkDayEditScreen(
         mutableStateOf(day.shiftId)
     }
 
+    var isSideJob by remember(day.id) { mutableStateOf(day.isSideJob) }
+
     var showShiftPicker by remember {
         mutableStateOf(false)
     }
@@ -448,12 +481,10 @@ internal fun WorkDayEditScreen(
             Text("← Назад")
         }
 
-        Text(
-            "РЕДАКТИРОВАНИЕ ДНЯ",
-            color = HistoryOrange,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
+        DayEditorHeader("РЕДАКТИРОВАНИЕ ДНЯ", isSideJob, !saving, false) {
+            isSideJob = it
+            validationError = ""
+        }
 
         OutlinedTextField(
             value = date,
@@ -468,39 +499,22 @@ internal fun WorkDayEditScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        HistoryNumberField(
-            "Пики",
-            picks,
-            { picks = it },
-            !saving
-        )
-
-        HistoryNumberField(
-            "Вес",
-            weight,
-            { weight = it },
-            !saving
-        )
-
-        HistoryNumberField(
-            "Объём",
-            volume,
-            { volume = it },
-            !saving
-        )
-
-        HistoryNumberField(
-            "Боксы",
-            boxes,
-            { boxes = it },
-            !saving
-        )
-
-        HistoryNumberField(
-            "Часы",
-            hours,
-            { hours = it },
-            !saving
+        Text("Раздел", color = HistoryOrange, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        DayMetricGrid(
+            metrics = standardDayMetricInputs(
+                listOf(picks, weight, volume, boxes, hours),
+                listOf(day.picksRate, day.weightRate, day.volumeRate, day.boxesRate, day.hoursRate)
+            ),
+            enabled = !saving,
+            onValueChange = { index, value ->
+                when (index) {
+                    0 -> picks = value
+                    1 -> weight = value
+                    2 -> volume = value
+                    3 -> boxes = value
+                    4 -> hours = value
+                }
+            }
         )
 
         Card(
@@ -523,27 +537,29 @@ internal fun WorkDayEditScreen(
                 Spacer(Modifier.height(8.dp))
 
                 Text(
-                    if (selectedShiftId != null) {
+                    if (isSideJob) {
+                        "Подработка"
+                    } else if (selectedShiftId != null) {
                         shiftNumbers[selectedShiftId]?.let { "Вахта №$it" }
                             ?: "Вахта недоступна"
                     } else {
                         "Без привязки"
                     },
-                    color = HistoryOrange,
+                    color = if (isSideJob) SideJobBlue else HistoryOrange,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
 
                 Spacer(Modifier.height(12.dp))
 
-                OutlinedButton(
+                if (!isSideJob) OutlinedButton(
                     onClick = {
                         showShiftPicker = true
                     },
                     enabled = !saving,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Выбрать вахту")
+                    Text("Изменить привязку к вахте")
                 }
             }
         }
@@ -642,7 +658,7 @@ internal fun WorkDayEditScreen(
                             "Показатели должны быть числами не меньше нуля."
                     }
 
-                    selectedShiftId != null &&
+                    !isSideJob && selectedShiftId != null &&
                         shifts.none {
                             it.id == selectedShiftId
                         } -> {
@@ -661,7 +677,8 @@ internal fun WorkDayEditScreen(
                                 volume = volume.toOptionalNumber(),
                                 boxes = boxes.toOptionalNumber(),
                                 hours = hours.toOptionalNumber(),
-                                shiftId = selectedShiftId
+                                shiftId = if (isSideJob) null else selectedShiftId,
+                                isSideJob = isSideJob
                             )
                         )
                     }
@@ -720,17 +737,19 @@ internal fun WorkDayEditScreen(
                     OutlinedButton(
                         onClick = {
                             selectedShiftId = null
+                            isSideJob = false
                             showShiftPicker = false
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Без привязки")
+                        Text("Без привязки к вахте")
                     }
 
                     shifts.sortedBy { it.id }.forEach { shift ->
                         OutlinedButton(
                             onClick = {
                                 selectedShiftId = shift.id
+                                isSideJob = false
                                 showShiftPicker = false
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -758,28 +777,6 @@ internal fun WorkDayEditScreen(
             }
         )
     }
-}
-
-@Composable
-private fun HistoryNumberField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    enabled: Boolean
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = {
-            Text(label)
-        },
-        singleLine = true,
-        enabled = enabled,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Decimal
-        ),
-        modifier = Modifier.fillMaxWidth()
-    )
 }
 
 private fun Double?.toInputText(): String = editableNumber(this)

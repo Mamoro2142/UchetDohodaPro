@@ -239,25 +239,32 @@ internal fun GroupedDayForm(
     onBack: () -> Unit, onSave: (WorkDayEntity) -> Unit, onDelete: (() -> Unit)? = null, error: String = "", saved: Boolean = false
 ) {
     val original = remember(day?.id) { day?.groups()?.associate { it.id to it.draft() } ?: emptyMap() }
-    var drafts by remember(day?.id) { mutableStateOf(original) }
-    var selected by remember(day?.id) { mutableStateOf(original.keys.toList()) }
-    var choosing by remember(day?.id) { mutableStateOf(day == null) }
-    var pending by remember { mutableStateOf(selected.toSet()) }
+    val available = catalog.groups.filter { it.id != 1L || catalog.tariffs != null || it.id in original }
+    val initialDrafts = remember(day?.id) {
+        if (day == null && available.size == 1) {
+            val only = available.single()
+            mapOf(only.id to only.draft())
+        } else original
+    }
+    var drafts by remember(day?.id) { mutableStateOf(initialDrafts) }
+    var selected by remember(day?.id) { mutableStateOf(initialDrafts.keys.toList()) }
+    var choosing by remember(day?.id) { mutableStateOf(day == null && initialDrafts.isEmpty()) }
+    var pending by remember(day?.id) { mutableStateOf(selected.toSet()) }
     var date by remember(day?.id) { mutableStateOf(parseStoredDate(day?.date ?: initialDate.orEmpty())?.toString() ?: LocalDate.now().toString()) }
     var shiftId by remember(day?.id) { mutableStateOf(if (day != null) day.shiftId else initialShiftId ?: shifts.firstOrNull { it.isActive }?.id) }
+    var isSideJob by remember(day?.id) { mutableStateOf(day?.isSideJob == true) }
     var chooseShift by remember { mutableStateOf(false) }
     var validation by remember { mutableStateOf("") }
-    val available = catalog.groups.filter { it.id != 1L || catalog.tariffs != null || it.id in original }
+    val candidates = (original.values.map { it.source.id to (it.source.name to it.source.entries().map { e -> e.definition.name }) } + available.map { it.id to (it.name to it.definitions().map { d -> d.name }) }).distinctBy { it.first }
     val activeDrafts = selected.mapNotNull { drafts[it] }
     val storedDate = if (day != null && parseStoredDate(day.date)?.toString() == date) day.date else date
-    val result = runCatching { withDayGroups((day ?: WorkDayEntity(date = date)).copy(date = storedDate, shiftId = shiftId), activeDrafts.map { it.result() }) }.getOrNull()
+    val result = runCatching { withDayGroups((day ?: WorkDayEntity(date = date)).copy(date = storedDate, shiftId = if (isSideJob) null else shiftId, isSideJob = isSideJob), activeDrafts.map { it.result() }) }.getOrNull()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         WinterPageHeader()
         TextButton(onClick = onBack, enabled = !busy) { Text("← Назад") }
         if (choosing) {
             Text("Выберите группы", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text("В каких группах вы работали?")
-            val candidates = (original.values.map { it.source.id to (it.source.name to it.source.entries().map { e -> e.definition.name }) } + available.map { it.id to (it.name to it.definitions().map { d -> d.name }) }).distinctBy { it.first }
             candidates.forEach { (id, info) ->
                 Card(Modifier.fillMaxWidth().seasonalCard()) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -273,30 +280,48 @@ internal fun GroupedDayForm(
             }, modifier = Modifier.fillMaxWidth()) { Text("Продолжить") }
             if (day != null || selected.isNotEmpty()) TextButton(onClick = { choosing = false }) { Text("Отмена") }
         } else {
-            Text(if (day == null) "НОВЫЙ РАБОЧИЙ ДЕНЬ" else "РЕДАКТИРОВАНИЕ ДНЯ", color = groupOrange, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            DayEditorHeader(if (day == null) "НОВЫЙ РАБОЧИЙ ДЕНЬ" else "РЕДАКТИРОВАНИЕ ДНЯ", isSideJob, !busy && !saved, day == null) {
+                isSideJob = it
+                validation = ""
+            }
             OutlinedTextField(date, { date = it }, label = { Text("Дата (ГГГГ-ММ-ДД)") }, singleLine = true, enabled = !busy && !saved, modifier = Modifier.fillMaxWidth())
-            OutlinedButton(onClick = { chooseShift = true }, enabled = !busy && !saved, modifier = Modifier.fillMaxWidth()) { Text(shiftId?.let { "Вахта №${shiftNumbers[it] ?: "—"}" } ?: "Без привязки к вахте") }
+            if (isSideJob) {
+                Text("Заработок вне вахты", color = SideJobBlue, style = MaterialTheme.typography.bodyMedium)
+            } else {
+                OutlinedButton(onClick = { chooseShift = true }, enabled = !busy && !saved, modifier = Modifier.fillMaxWidth()) { Text(shiftId?.let { "Вахта №${shiftNumbers[it] ?: "—"}" } ?: "Без привязки к вахте") }
+            }
+            if (candidates.size > 1) {
+                OutlinedButton(onClick = { pending = selected.toSet(); choosing = true }, enabled = !busy && !saved, modifier = Modifier.fillMaxWidth()) {
+                    Text("Изменить группы / добавить ещё")
+                }
+            }
             activeDrafts.forEach { draft -> key(draft.source.id) {
                 Card(Modifier.fillMaxWidth().seasonalCard()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(draft.source.name, color = groupOrange, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            TextButton(enabled = !busy && !saved && selected.size > 1, onClick = { selected = selected - draft.source.id }) { Text("Убрать") }
+                            if (selected.size > 1) TextButton(enabled = !busy && !saved, onClick = { selected = selected - draft.source.id }) { Text("Убрать") }
                         }
-                        draft.source.entries().forEachIndexed { i, entry ->
-                            OutlinedTextField(draft.input[i], { value -> drafts = drafts + (draft.source.id to draft.copy(input = draft.input.mapIndexed { j,v -> if (i == j) value else v })) }, label = { Text(entry.definition.name) }, supportingText = { Text("Тариф: ${formatRubles(entry.definition.rate)}") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, enabled = !busy && !saved, modifier = Modifier.fillMaxWidth())
-                        }
+                        DayMetricGrid(
+                            metrics = draft.source.entries().mapIndexed { i, entry ->
+                                DayMetricInput(entry.definition.id, entry.definition.name, draft.input[i], entry.definition.rate)
+                            },
+                            enabled = !busy && !saved,
+                            onValueChange = { i, value ->
+                                val current = drafts[draft.source.id] ?: draft
+                                drafts = drafts + (draft.source.id to current.copy(input = current.input.mapIndexed { j, v -> if (i == j) value else v }))
+                            }
+                        )
                         Text("Заработок: ${draft.result().income().takeIf { it.isFinite() }?.let(::formatRubles) ?: "Проверьте показатели"}", color = groupGreen, fontWeight = FontWeight.Bold)
                     }
                 }
             } }
-            OutlinedButton(onClick = { pending = selected.toSet(); choosing = true }, enabled = !busy && !saved, modifier = Modifier.fillMaxWidth()) { Text("Изменить группы / добавить ещё") }
             Card(Modifier.fillMaxWidth().seasonalCard()) { Column(Modifier.padding(16.dp)) {
                 Text("Общий заработок за день"); Text(result?.let { formatRubles(it.calculateIncome()) } ?: "Проверьте показатели", color = groupGreen, style = MaterialTheme.typography.headlineSmall)
                 Text("Групп: ${selected.size} · 1 рабочий день", style = MaterialTheme.typography.bodySmall)
             } }
             if (validation.isNotBlank() || error.isNotBlank()) Text(validation.ifBlank { error }, color = MaterialTheme.colorScheme.error)
-            if (saved) Text("Рабочий день сохранён", color = groupGreen)
+            if (saved) Text(if (isSideJob) "Подработка сохранена" else "Рабочий день сохранён", color = groupGreen)
             Button(enabled = !busy && !saved, modifier = Modifier.fillMaxWidth(), onClick = {
                 when {
                     parseStoredDate(date)?.toString() != date -> validation = "Укажите корректную дату"
@@ -309,16 +334,16 @@ internal fun GroupedDayForm(
     }
     if (chooseShift) AlertDialog(onDismissRequest = { chooseShift = false }, title = { Text("Выбрать вахту") }, text = {
         Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
-            TextButton(onClick = { shiftId = null; chooseShift = false }) { Text("Без привязки") }
-            shifts.forEach { shift -> TextButton(onClick = { shiftId = shift.id; chooseShift = false }) { Text("Вахта №${shiftNumbers[shift.id] ?: "—"}" + if (shift.isActive) " (активна)" else " (завершена)") } }
+            TextButton(onClick = { shiftId = null; isSideJob = false; chooseShift = false }) { Text("Без привязки к вахте") }
+            shifts.forEach { shift -> TextButton(onClick = { shiftId = shift.id; isSideJob = false; chooseShift = false }) { Text("Вахта №${shiftNumbers[shift.id] ?: "—"}" + if (shift.isActive) " (активна)" else " (завершена)") } }
         }
     }, confirmButton = { TextButton(onClick = { chooseShift = false }) { Text("Закрыть") } })
 }
 
 @Composable
-internal fun GroupedDayBreakdown(day: WorkDayEntity) {
+internal fun GroupedDayBreakdown(day: WorkDayEntity, showGroupHeaders: Boolean = true) {
     day.groups().forEach { group ->
-        Text(group.name + " · " + formatRubles(group.income()), color = groupOrange, fontWeight = FontWeight.Medium)
+        if (showGroupHeaders) Text(group.name + " · " + formatRubles(group.income()), color = groupOrange, fontWeight = FontWeight.Medium)
         group.entries().forEach { entry -> entry.value?.let { v -> Text("${entry.definition.name}: ${editableNumber(v)} · ${formatRubles(entry.income())}", style = MaterialTheme.typography.bodySmall) } }
     }
 }

@@ -389,7 +389,17 @@ fun ShiftScreen(
                 }
             }
             val unassignedDays = workDays.filter {
-                it.shiftId == null
+                it.shiftId == null && !it.isSideJob
+            }
+
+            val sideJobs = workDays.filter { it.isSideJob }
+            if (sideJobs.isNotEmpty()) {
+                HorizontalDivider()
+                Text("Подработки", style = MaterialTheme.typography.titleMedium, color = Color(0xFF66B7EF))
+                Text("Количество: ${uniqueWorkDayCount(sideJobs)}")
+                Text("Заработано: ${money(sideJobs.sumOf { it.calculateIncome() })}",
+                    color = Color(0xFF43D17D), style = MaterialTheme.typography.titleLarge)
+                Text("Учитываются отдельно от вахт.", style = MaterialTheme.typography.bodySmall)
             }
 
             if (unassignedDays.isNotEmpty()) {

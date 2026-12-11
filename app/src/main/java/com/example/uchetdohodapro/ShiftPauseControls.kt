@@ -107,7 +107,7 @@ internal fun SettlementRequestButton(
     val clipboard = LocalClipboardManager.current
     OutlinedButton(
         onClick = {
-            clipboard.setText(AnnotatedString(settlementRequestText(shift, days, pauses, advances)))
+            clipboard.setText(AnnotatedString(settlementRequestText(shift, days, pauses, advances, loadSettlementProfile(context))))
             Toast.makeText(context, "Заявление на расчёт скопировано", Toast.LENGTH_SHORT).show()
         },
         enabled = enabled,
