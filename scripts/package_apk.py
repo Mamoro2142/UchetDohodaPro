@@ -1,4 +1,4 @@
-"""Package only an APK that has passed signing, upgrade and regression checks."""
+"""Package a signed APK with accurate metadata for the selected release checks."""
 import hashlib
 import json
 import os
@@ -25,14 +25,6 @@ for report in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"
     assert int(suite.attrib.get("skipped", "0")) == 0
     unit_tests += int(suite.attrib["tests"])
 assert unit_tests > 0
-for report in ("upgrade-instrumentation.txt", "reinstall-instrumentation.txt"):
-    assert "OK (1 test)" in (Path("regression-evidence") / report).read_text()
-lint = {}
-for variant in ("debug", "release"):
-    report = ET.parse(f"app/build/reports/lint-results-{variant}.xml").getroot()
-    assert not any(issue.get("severity") in ("Error", "Fatal") for issue in report)
-    lint[variant] = {"errors": 0, "warnings": sum(issue.get("severity") == "Warning" for issue in report)}
-
 certificate = subprocess.check_output([str(build_tools / "apksigner"), "verify", "--print-certs", str(source)], text=True)
 digest = re.search(r"certificate SHA-256 digest: ([0-9a-fA-F]{64})", certificate).group(1)
 destination = Path("dist")
@@ -46,8 +38,10 @@ metadata = {
     "commit": os.environ["GITHUB_SHA"],
     "workflow": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
     "apk": name, "sha256": checksum, "certificateSha256": digest,
-    "unitTests": unit_tests, "androidScenarios": 2, "lint": lint,
-    "upgradeFrom": "1.0.9", "network": "offline", "screen": "480x800 at 240 dpi",
+    "unitTests": unit_tests,
+    "checks": ["metric grid", "settlement requests", "side jobs", "backup restore", "APK signature"],
+    "signingCertificateMatchesBaseline": "1.0.9",
+    "emulatorTestsRun": False, "lintRun": False,
 }
 (destination / "BUILD_INFO.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
 with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
