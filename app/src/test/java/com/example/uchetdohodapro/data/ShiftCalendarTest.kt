@@ -37,13 +37,13 @@ class ShiftCalendarTest {
 
     @Test fun monthBoundariesAndScheduledResume() {
         val pause = ShiftPauseEntity(1, 1, "2026-11-28", "2026-12-03")
-        val model = ShiftCalendarModel(shift, emptyList(), listOf(pause), date(29))
+        val model = ShiftCalendarModel(shift, listOf(day(13)), listOf(pause), date(29))
         assertEquals(2L, model.elapsedPauseCount())
         assertEquals(ShiftDayStatus.PAUSE, model.status(LocalDate.of(2026, 12, 2)))
         assertEquals(ShiftDayStatus.NONE, model.status(LocalDate.of(2026, 12, 3)))
         assertEquals(29, model.monthDates(YearMonth.of(2028, 2)).size)
         assertEquals(31, model.monthDates(YearMonth.of(2026, 12)).size)
-        val open = ShiftCalendarModel(shift, emptyList(), listOf(pause.copy(resumeDate = null)), date(29))
+        val open = ShiftCalendarModel(shift, listOf(day(13)), listOf(pause.copy(resumeDate = null)), date(29))
         assertEquals(ShiftDayStatus.NONE, open.status(date(30)))
     }
 }
