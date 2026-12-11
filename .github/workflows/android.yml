@@ -64,13 +64,10 @@ jobs:
           fi
 
           gradle --no-daemon --console=plain :app:testDebugUnitTest \
-            --tests '*SideJobSeriesTest' \
-            --tests '*ShiftCalendarTest' \
-            --tests '*SettlementRequestTest' \
-            --tests '*BackupTest.sideJob*' \
-            --tests '*BackupTest.closedSeriesSurvivesBackupAndNewJobsStaySeparate' \
-            --tests '*BackupTest.tariffMigrationsPreserveAllOldVersionsAndUnknownSaveDate' \
-            --tests '*BackupTest.restoreReplacesExistingDatabaseWithoutDuplicatesAndKeepsIds' \
+            --tests '*MoneyOperationShiftOrderTest' \
+            --tests '*BackupTest.operationAmountsUseExactCentsAndRejectInvalidInputs' \
+            --tests '*BackupTest.financialCrudAndShiftDeletionNeverChangeDayIncome' \
+            --tests '*BackupTest.operationOrphanedByShiftDeletionRemainsEditableWithoutAutomaticRebinding' \
             :app:assembleDebug
       - name: Verify restored keystore certificate
         env:
