@@ -64,7 +64,8 @@ data class WorkDayEntity(
     val hoursRate: Double = 0.0,
     val shiftId: Long? = null,
     val groupsJson: String? = null,
-    @ColumnInfo(defaultValue = "0") val isSideJob: Boolean = false
+    @ColumnInfo(defaultValue = "0") val isSideJob: Boolean = false,
+    val sideJobSeriesId: Long? = null
 ) {
     fun calculateIncome(): Double {
         if (groupsJson != null) return groups().sumOf { it.income() }
@@ -357,7 +358,7 @@ interface WorkDao {
             require(dayBelongsToShift(day.date, shift)) { "Дата рабочего дня вне периода выбранной вахты" }
         }
         require(backupPauses().none { it.shiftId == day.shiftId && it.contains(date) }) { "Дата входит в паузу вахты" }
-        return insertWorkDayRaw(day)
+        return insertWorkDayRaw(day.copy(sideJobSeriesId = null))
     }
 
     @Transaction
@@ -379,7 +380,22 @@ interface WorkDao {
                 require(dayBelongsToShift(day.date, shift)) { "Дата рабочего дня вне периода выбранной вахты" }
         }
         require(backupPauses().none { it.shiftId == day.shiftId && it.contains(date) }) { "Дата входит в паузу вахты" }
-        check(updateWorkDayRaw(day) == 1) { "Рабочий день уже удалён" }
+        check(updateWorkDayRaw(day.copy(sideJobSeriesId = if (day.isSideJob && old.isSideJob) old.sideJobSeriesId else null)) == 1) { "Рабочий день уже удалён" }
+    }
+
+    @Query("UPDATE work_days SET sideJobSeriesId = :seriesId WHERE id IN (:ids) AND isSideJob = 1 AND shiftId IS NULL AND sideJobSeriesId IS NULL")
+    suspend fun markSideJobSeries(ids: List<Long>, seriesId: Long): Int
+
+    @Transaction
+    suspend fun closeSideJobSeries(ids: List<Long>, today: LocalDate) {
+        val all = backupDays()
+        val series = sideJobSeries(all, today).firstOrNull { it.ids.toSet() == ids.toSet() }
+            ?: error("Состав подработок изменился. Повторите действие.")
+        if (series.fixed) return
+        val nextId = (all.mapNotNull { it.sideJobSeriesId }.maxOrNull() ?: 0L) + 1L
+        require(nextId > 0)
+        // Individual updates avoid SQLite's bind-parameter limit for long series.
+        for (id in series.ids) check(markSideJobSeries(listOf(id), nextId) == 1)
     }
 
     @Query("DELETE FROM work_days WHERE id = :dayId")
@@ -528,7 +544,7 @@ interface WorkDao {
         TariffHistoryEntity::class,
         WorkGroupEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class WorkDatabase : RoomDatabase() {
@@ -616,6 +632,12 @@ abstract class WorkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `work_days` ADD COLUMN `sideJobSeriesId` INTEGER")
+            }
+        }
+
         fun getInstance(context: Context): WorkDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -627,7 +649,7 @@ abstract class WorkDatabase : RoomDatabase() {
                         MIGRATION_1_2,
                         MIGRATION_2_3,
                         MIGRATION_3_4,
-                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
                     )
                     .build()
                     .also { INSTANCE = it }

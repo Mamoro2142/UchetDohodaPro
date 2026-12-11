@@ -22,7 +22,7 @@ class ShiftCalendarModel(
     private val end = shift.endDate?.let(::parseStoredDate)
     val workCount: Int get() = byDate.size
     fun records(date: LocalDate): List<WorkDayEntity> = byDate[date].orEmpty()
-    fun pause(date: LocalDate): ShiftPauseEntity? = periods.firstOrNull { it.contains(date) && (it.resumeDate != null || date <= today) }
+    fun pause(date: LocalDate): ShiftPauseEntity? = if (firstWork == null || date < firstWork) null else periods.firstOrNull { it.contains(date) && (it.resumeDate != null || date <= today) }
     fun status(date: LocalDate): ShiftDayStatus = when {
         date in byDate -> ShiftDayStatus.WORK
         pause(date) != null -> ShiftDayStatus.PAUSE
@@ -35,7 +35,8 @@ class ShiftCalendarModel(
     fun income(date: LocalDate): Double = records(date).sumOf { it.calculateIncome() }
     // Only elapsed pause days enter totals, even when a future return date was selected.
     fun elapsedPauseCount(): Long = periods.sumOf { p ->
-        val from = LocalDate.parse(p.startDate)
+        val first = firstWork ?: return@sumOf 0L
+        val from = maxOf(first, LocalDate.parse(p.startDate))
         val until = minOf(p.resumeDate?.let(LocalDate::parse) ?: today.plusDays(1), today.plusDays(1))
         ChronoUnit.DAYS.between(from, until).coerceAtLeast(0)
     }
