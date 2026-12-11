@@ -64,9 +64,12 @@ jobs:
           fi
 
           gradle --no-daemon --console=plain :app:testDebugUnitTest \
-            --tests '*DayMetricGridTest' \
+            --tests '*SideJobSeriesTest' \
+            --tests '*ShiftCalendarTest' \
             --tests '*SettlementRequestTest' \
             --tests '*BackupTest.sideJob*' \
+            --tests '*BackupTest.closedSeriesSurvivesBackupAndNewJobsStaySeparate' \
+            --tests '*BackupTest.tariffMigrationsPreserveAllOldVersionsAndUnknownSaveDate' \
             --tests '*BackupTest.restoreReplacesExistingDatabaseWithoutDuplicatesAndKeepsIds' \
             :app:assembleDebug
       - name: Verify restored keystore certificate
