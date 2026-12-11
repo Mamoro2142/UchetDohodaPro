@@ -27,9 +27,12 @@ internal fun settlementRequestText(
         generateSequence(a.plusDays(1)) { it.plusDays(1) }.takeWhile { it < b }
             .filter { d -> periods.none { it.contains(d) } }.toList()
     }
-    val pauseLabels = periods.map { p ->
-        LocalDate.parse(p.startDate).format(fmt) + " — " +
-            (p.resumeDate?.let { LocalDate.parse(it).minusDays(1).format(fmt) } ?: "по настоящее время")
+    val pauseLabels = periods.mapNotNull { p ->
+        val first = work.firstOrNull() ?: return@mapNotNull null
+        val from = maxOf(first, LocalDate.parse(p.startDate))
+        val until = p.resumeDate?.let(LocalDate::parse)
+        if (until != null && until <= from) null else from.format(fmt) + " — " +
+            (until?.minusDays(1)?.format(fmt) ?: "по настоящее время")
     }
     fun field(label: String, value: String): String = if (value.isBlank()) "$label:" else "$label: ${value.trim()}"
     fun date(value: String): String = parseStoredDate(value)?.format(fmt) ?: value
@@ -37,13 +40,31 @@ internal fun settlementRequestText(
     return buildString {
         appendLine("Прошу поставить на расчёт 💰")
         appendLine(field("ФИО", profile.fullName))
-        appendLine("Начало вахты: ${date(shift.startDate)}")
+        appendLine("Начало вахты: ${work.firstOrNull()?.format(fmt) ?: "нет отработанных смен"}")
         appendLine("Конец вахты: ${date(shift.endDate.orEmpty())}")
         appendLine("Отработано: ${work.size}")
         appendLine("Количество выходных: ${weekends.size}")
         if (profile.includeRestDates) appendLine("Дни выходные: ${weekends.joinToString { it.format(fmt) }.ifEmpty { "нету" }}")
         if (pauseLabels.isNotEmpty()) appendLine("Пауза вахты: ${pauseLabels.joinToString()}")
         appendLine("Авансы: $advanceText")
+        appendLine(field("ИНН", profile.inn))
+        append(field("Номер", profile.number))
+    }
+}
+
+internal fun shiftReportingStart(shift: ShiftEntity, days: List<WorkDayEntity>): String =
+    firstShiftWorkDate(shift.id, days)?.format(DateTimeFormatter.ofPattern("dd.MM.uuuu")) ?: "Ожидается первая смена"
+
+internal fun sideJobSettlementText(series: SideJobSeries, profile: SettlementProfile): String {
+    val fmt = DateTimeFormatter.ofPattern("dd.MM.uuuu")
+    fun field(label: String, value: String) = if (value.isBlank()) "$label:" else "$label: ${value.trim()}"
+    return buildString {
+        appendLine("Прошу поставить на расчёт за подработки 💰")
+        appendLine(field("ФИО", profile.fullName))
+        appendLine("Начало подработок: ${series.start.format(fmt)}")
+        appendLine("Конец подработок: ${series.end.format(fmt)}")
+        appendLine("Отработано: ${series.count}")
+        appendLine("Дни подработок: ${series.days.mapNotNull { parseStoredDate(it.date) }.distinct().joinToString { it.format(fmt) }}")
         appendLine(field("ИНН", profile.inn))
         append(field("Номер", profile.number))
     }

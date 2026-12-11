@@ -16,7 +16,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 @Composable
-fun MoneyOperationsPanel(shiftId: Long? = null) {
+fun MoneyOperationsPanel(shiftId: Long? = null, quickActions: Boolean = false) {
     val context = LocalContext.current
     val dao = remember(context) { WorkDatabase.getInstance(context).workDao() }
     val scope = rememberCoroutineScope()
@@ -26,18 +26,28 @@ fun MoneyOperationsPanel(shiftId: Long? = null) {
     val operations = allOperations.filter { shiftId == null || it.shiftId == shiftId }
     val numbers = shifts.sortedBy { it.id }.mapIndexed { index, shift -> shift.id to index + 1 }.toMap()
     var showForm by remember { mutableStateOf(false) }
+    var initialType by remember { mutableStateOf(ADVANCE) }
     var editing by remember { mutableStateOf<MoneyOperationEntity?>(null) }
     var deleting by remember { mutableStateOf<MoneyOperationEntity?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     fun money(value: Double) = formatRubles(value)
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (quickActions) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !busy && !showForm, modifier = Modifier.weight(1f), onClick = {
+                initialType = ADVANCE; editing = null; error = ""; showForm = true
+            }) { Text("+ Аванс", color = androidx.compose.ui.graphics.Color(0xFFFF8A24)) }
+            OutlinedButton(enabled = !busy && !showForm, modifier = Modifier.weight(1f), onClick = {
+                initialType = FINE; editing = null; error = ""; showForm = true
+            }) { Text("+ Штраф", color = MaterialTheme.colorScheme.error) }
+        }
+    } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Авансы и штрафы", style = MaterialTheme.typography.titleMedium)
         Text("Авансы: ${money(financeTotal(operations, ADVANCE))}")
         Text("Штрафы: ${money(financeTotal(operations, FINE))}")
         Button(enabled = !busy && !showForm, modifier = Modifier.fillMaxWidth(), onClick = {
-            editing = null; error = ""; showForm = true
+            initialType = ADVANCE; editing = null; error = ""; showForm = true
         }) { Text("Добавить аванс или штраф") }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (operations.isEmpty()) Text("Финансовых операций пока нет", style = MaterialTheme.typography.bodySmall)
@@ -61,7 +71,7 @@ fun MoneyOperationsPanel(shiftId: Long? = null) {
             mutableStateOf(if (current != null) current.shiftId else
                 shiftId ?: shifts.firstOrNull { it.isActive }?.id ?: shifts.firstOrNull()?.id)
         }
-        var type by remember(current?.id) { mutableStateOf(current?.type ?: ADVANCE) }
+        var type by remember(current?.id) { mutableStateOf(current?.type ?: initialType) }
         var date by remember(current?.id) { mutableStateOf(current?.date ?: LocalDate.now().toString()) }
         var amount by remember(current?.id) { mutableStateOf(current?.let { BigDecimal.valueOf(it.amountMinor, 2).toPlainString() } ?: "") }
         var comment by remember(current?.id) { mutableStateOf(current?.comment ?: "") }

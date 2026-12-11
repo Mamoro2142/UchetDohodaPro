@@ -409,6 +409,8 @@ private fun HomeScreen(
                 }
             }
 
+            Spacer(Modifier.height(10.dp))
+            MoneyOperationsPanel(quickActions = true)
             Spacer(Modifier.height(14.dp))
             if (activeShift?.plannedWorkDays != null) {
                 ShiftProgressCard(activeShift, currentDays, winterPhase)

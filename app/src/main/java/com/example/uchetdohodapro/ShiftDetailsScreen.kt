@@ -154,7 +154,7 @@ fun ShiftDetailsScreen(
         )
 
         Text(
-            "${shift.startDate} — ${shift.endDate ?: "по настоящее время"}",
+            "${shiftReportingStart(shift, days)} — ${shift.endDate ?: "по настоящее время"}",
             style = MaterialTheme.typography.bodyMedium
         )
 

@@ -53,8 +53,13 @@ fun ShiftPauseControls(shift: ShiftEntity, enabled: Boolean = true) {
 @Composable
 fun ShiftCalendarSummary(shift: ShiftEntity, days: List<WorkDayEntity>) {
     val all = LocalIncomeSnapshot.current.pauses
-    val pauses = all.filter { it.shiftId == shift.id }
-    val work = days.mapNotNull { parseStoredDate(it.date) }.distinct().sorted()
+    val work = days.filter { it.shiftId == shift.id && !it.isSideJob }.mapNotNull { parseStoredDate(it.date) }.distinct().sorted()
+    val first = work.firstOrNull()
+    val pauses = all.filter { it.shiftId == shift.id }.mapNotNull { p ->
+        val from = maxOf(first ?: return@mapNotNull null, LocalDate.parse(p.startDate))
+        if (p.resumeDate?.let(LocalDate::parse)?.let { it <= from } == true) null
+        else p.copy(startDate = from.toString())
+    }
     val fmt = DateTimeFormatter.ofPattern("dd.MM.uuuu")
     val weekends = remember(work, pauses) { work.zipWithNext().flatMap { (a,b) -> generateSequence(a.plusDays(1)) { it.plusDays(1) }.takeWhile { it < b }.filter { d -> pauses.none { it.contains(d) } }.toList() } }
     val pauseLabels = pauses.map { p -> LocalDate.parse(p.startDate).format(fmt) + " — " + (p.resumeDate?.let { LocalDate.parse(it).minusDays(1).format(fmt) } ?: "по настоящее время") }
