@@ -29,7 +29,7 @@ certificate = subprocess.check_output([str(build_tools / "apksigner"), "verify",
 digest = re.search(r"certificate SHA-256 digest: ([0-9a-fA-F]{64})", certificate).group(1)
 destination = Path("dist")
 destination.mkdir(exist_ok=True)
-name = f"UchetDohodaPro-{version}.apk"
+name = f"UchetDohodaPro-{version}-build{code}.apk"
 shutil.copyfile(source, destination / name)
 checksum = hashlib.sha256((destination / name).read_bytes()).hexdigest()
 (destination / "SHA256SUMS.txt").write_text(f"{checksum}  {name}\n")
@@ -39,11 +39,11 @@ metadata = {
     "workflow": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
     "apk": name, "sha256": checksum, "certificateSha256": digest,
     "unitTests": unit_tests,
-    "checks": ["metric grid", "settlement requests", "side jobs", "backup restore", "APK signature"],
+    "checks": ["side job series", "shift calendar", "settlement requests", "side jobs", "backup restore and migrations", "APK signature"],
     "signingCertificateMatchesBaseline": "1.0.9",
     "emulatorTestsRun": False, "lintRun": False,
 }
 (destination / "BUILD_INFO.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
 with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
-    outputs.write(f"artifact_name=UchetDohodaPro-{version}\n")
+    outputs.write(f"artifact_name=UchetDohodaPro-{version}-build{code}\n")
 print(json.dumps(metadata, ensure_ascii=False, indent=2))
