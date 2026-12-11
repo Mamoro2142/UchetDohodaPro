@@ -23,6 +23,42 @@ class BackupTest {
         listOf(ShiftEntity(9, "01.10.2026", "31.10.2026", false))
     )
 
+    @Test fun sideJobCanBeEditedButCannotBelongToShift() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), WorkDatabase::class.java).build()
+        try {
+            val dao = db.workDao()
+            val shiftId = dao.insertShift(ShiftEntity(startDate = "2026-10-01"))
+            val day = WorkDayEntity(date = "2026-10-24", picks = 2.0, picksRate = 5.0, isSideJob = true)
+            val id = dao.insertWorkDay(day)
+            assertTrue(dao.getWorkDay(id)!!.isSideJob)
+            assertTrue(runCatching { dao.updateWorkDay(day.copy(id = id, shiftId = shiftId)) }.isFailure)
+            dao.assignWorkDayToShift(id, shiftId)
+            val linked = dao.getWorkDay(id)!!
+            assertFalse(linked.isSideJob)
+            assertEquals(shiftId, linked.shiftId)
+            assertEquals(10.0, linked.calculateIncome(), 0.0)
+            dao.updateWorkDay(linked.copy(shiftId = null, isSideJob = true))
+            assertTrue(dao.getWorkDay(id)!!.isSideJob)
+        } finally { db.close() }
+    }
+
+    @Test fun sideJobRoundTripAndLegacyBackup() {
+        val side = snapshot.days.single().copy(shiftId = null, isSideJob = true)
+        val normal = side.copy(id = 8, date = "2026-10-25", isSideJob = false)
+        val data = snapshot.copy(days = listOf(side, normal))
+        val encoded = BackupFormat.encode(data)
+        assertEquals(data, BackupFormat.decode(encoded))
+        val envelope = JSONObject(encoded)
+        val payload = JSONObject(envelope.getString("payload"))
+        val days = payload.getJSONArray("days")
+        for (i in 0 until days.length()) days.getJSONObject(i).remove("isSideJob")
+        val body = payload.toString()
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        envelope.put("formatVersion", 8).put("payload", body).put("sha256", hash)
+        assertTrue(BackupFormat.decode(envelope.toString()).days.none { it.isSideJob })
+        assertTrue(runCatching { BackupFormat.encode(snapshot.copy(days = listOf(side.copy(shiftId = 9)))) }.isFailure)
+    }
+
     @Test fun roundTripKeepsHistoricalRatesAndMissingMeasurements() {
         val result = BackupFormat.decode(BackupFormat.encode(snapshot))
         assertEquals(snapshot, result)
@@ -100,13 +136,14 @@ class BackupTest {
                 old.version = version
             }
             val db = Room.databaseBuilder(context, WorkDatabase::class.java, name)
-                .addMigrations(WorkDatabase.MIGRATION_1_2, WorkDatabase.MIGRATION_2_3, WorkDatabase.MIGRATION_3_4, WorkDatabase.MIGRATION_4_5, WorkDatabase.MIGRATION_5_6, WorkDatabase.MIGRATION_6_7, WorkDatabase.MIGRATION_7_8, WorkDatabase.MIGRATION_8_9).build()
+                .addMigrations(WorkDatabase.MIGRATION_1_2, WorkDatabase.MIGRATION_2_3, WorkDatabase.MIGRATION_3_4, WorkDatabase.MIGRATION_4_5, WorkDatabase.MIGRATION_5_6, WorkDatabase.MIGRATION_6_7, WorkDatabase.MIGRATION_7_8, WorkDatabase.MIGRATION_8_9, WorkDatabase.MIGRATION_9_10).build()
             try {
                 val dao = db.workDao()
                 assertNull(dao.backupTariffs().single().savedAt)
                 val day = dao.backupDays().single()
                 assertEquals(3.085, day.calculateIncome(), 0.00000001)
                 assertNull(day.weight)
+                assertFalse(day.isSideJob)
                 assertEquals(if (version >= 3) 9L else null, day.shiftId)
                 assertTrue(dao.backupShifts().all { it.plannedWorkDays == null })
                 val timestamp = 1792832400000L
@@ -409,7 +446,7 @@ class BackupTest {
             old.execSQL("INSERT INTO shift_pauses VALUES (1,9,'2026-10-25','2026-10-27')")
             old.version = 6
         }
-        val db = Room.databaseBuilder(context, WorkDatabase::class.java, name).addMigrations(WorkDatabase.MIGRATION_6_7, WorkDatabase.MIGRATION_7_8, WorkDatabase.MIGRATION_8_9).build()
+        val db = Room.databaseBuilder(context, WorkDatabase::class.java, name).addMigrations(WorkDatabase.MIGRATION_6_7, WorkDatabase.MIGRATION_7_8, WorkDatabase.MIGRATION_8_9, WorkDatabase.MIGRATION_9_10).build()
         try {
             val dao = db.workDao()
             assertNull(dao.getShift(9)!!.plannedWorkDays)
