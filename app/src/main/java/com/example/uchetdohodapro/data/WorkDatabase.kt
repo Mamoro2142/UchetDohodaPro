@@ -2,6 +2,7 @@
 package com.example.uchetdohodapro.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -62,7 +63,8 @@ data class WorkDayEntity(
     val boxesRate: Double = 0.0,
     val hoursRate: Double = 0.0,
     val shiftId: Long? = null,
-    val groupsJson: String? = null
+    val groupsJson: String? = null,
+    @ColumnInfo(defaultValue = "0") val isSideJob: Boolean = false
 ) {
     fun calculateIncome(): Double {
         if (groupsJson != null) return groups().sumOf { it.income() }
@@ -112,6 +114,7 @@ fun dayFromInput(date: String, values: List<String>, tariffs: TariffEntity, shif
 }
 
 private fun validateDayNumbers(day: WorkDayEntity) {
+    require(!day.isSideJob || day.shiftId == null) { "Подработка не может быть привязана к вахте" }
     validateGroupedDay(day)
     val values = listOfNotNull(day.picks, day.weight, day.volume, day.boxes, day.hours) +
         listOf(day.picksRate, day.weightRate, day.volumeRate, day.boxesRate, day.hoursRate)
@@ -396,7 +399,7 @@ interface WorkDao {
 
     @Query(
         "SELECT * FROM work_days " +
-        "WHERE shiftId IS NULL " +
+        "WHERE shiftId IS NULL AND isSideJob = 0 " +
         "ORDER BY date DESC, id DESC"
     )
     fun observeUnassignedWorkDays(): Flow<List<WorkDayEntity>>
@@ -404,7 +407,7 @@ interface WorkDao {
     @Transaction
     suspend fun assignWorkDayToShift(dayId: Long, shiftId: Long?) {
         val day = getWorkDay(dayId) ?: error("Рабочий день уже удалён")
-        updateWorkDay(day.copy(shiftId = shiftId))
+        updateWorkDay(day.copy(shiftId = shiftId, isSideJob = if (shiftId != null) false else day.isSideJob))
     }
 
     @Query("SELECT * FROM shifts ORDER BY id DESC")
@@ -525,7 +528,7 @@ interface WorkDao {
         TariffHistoryEntity::class,
         WorkGroupEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class WorkDatabase : RoomDatabase() {
@@ -607,6 +610,12 @@ abstract class WorkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `work_days` ADD COLUMN `isSideJob` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): WorkDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -618,7 +627,7 @@ abstract class WorkDatabase : RoomDatabase() {
                         MIGRATION_1_2,
                         MIGRATION_2_3,
                         MIGRATION_3_4,
-                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
+                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
                     )
                     .build()
                     .also { INSTANCE = it }
