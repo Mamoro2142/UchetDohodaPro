@@ -42,6 +42,27 @@ class BackupTest {
         } finally { db.close() }
     }
 
+    @Test fun closedSeriesSurvivesBackupAndNewJobsStaySeparate() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), WorkDatabase::class.java).build()
+        try {
+            val dao = db.workDao()
+            val a = dao.insertWorkDay(WorkDayEntity(date = "2026-12-01", isSideJob = true))
+            val b = dao.insertWorkDay(WorkDayEntity(date = "2026-12-04", isSideJob = true))
+            dao.closeSideJobSeries(listOf(a, b), java.time.LocalDate.of(2026, 12, 4))
+            val c = dao.insertWorkDay(WorkDayEntity(date = "2026-12-05", isSideJob = true))
+            val rows = dao.backupDays()
+            assertNotNull(rows.first { it.id == a }.sideJobSeriesId)
+            assertEquals(rows.first { it.id == a }.sideJobSeriesId, rows.first { it.id == b }.sideJobSeriesId)
+            assertNull(rows.first { it.id == c }.sideJobSeriesId)
+            val backup = BackupSnapshot(emptyList(), rows, emptyList())
+            assertEquals(backup, BackupFormat.decode(BackupFormat.encode(backup)))
+            val series = sideJobSeries(rows, java.time.LocalDate.of(2026, 12, 5))
+            assertEquals(listOf(2, 1), series.map { it.count })
+            assertTrue(series.first().closed)
+            assertFalse(series.last().closed)
+        } finally { db.close() }
+    }
+
     @Test fun sideJobRoundTripAndLegacyBackup() {
         val side = snapshot.days.single().copy(shiftId = null, isSideJob = true)
         val normal = side.copy(id = 8, date = "2026-10-25", isSideJob = false)
@@ -136,7 +157,7 @@ class BackupTest {
                 old.version = version
             }
             val db = Room.databaseBuilder(context, WorkDatabase::class.java, name)
-                .addMigrations(WorkDatabase.MIGRATION_1_2, WorkDatabase.MIGRATION_2_3, WorkDatabase.MIGRATION_3_4, WorkDatabase.MIGRATION_4_5, WorkDatabase.MIGRATION_5_6, WorkDatabase.MIGRATION_6_7, WorkDatabase.MIGRATION_7_8, WorkDatabase.MIGRATION_8_9, WorkDatabase.MIGRATION_9_10).build()
+                .addMigrations(WorkDatabase.MIGRATION_1_2, WorkDatabase.MIGRATION_2_3, WorkDatabase.MIGRATION_3_4, WorkDatabase.MIGRATION_4_5, WorkDatabase.MIGRATION_5_6, WorkDatabase.MIGRATION_6_7, WorkDatabase.MIGRATION_7_8, WorkDatabase.MIGRATION_8_9, WorkDatabase.MIGRATION_9_10, WorkDatabase.MIGRATION_10_11).build()
             try {
                 val dao = db.workDao()
                 assertNull(dao.backupTariffs().single().savedAt)
@@ -446,7 +467,7 @@ class BackupTest {
             old.execSQL("INSERT INTO shift_pauses VALUES (1,9,'2026-10-25','2026-10-27')")
             old.version = 6
         }
-        val db = Room.databaseBuilder(context, WorkDatabase::class.java, name).addMigrations(WorkDatabase.MIGRATION_6_7, WorkDatabase.MIGRATION_7_8, WorkDatabase.MIGRATION_8_9, WorkDatabase.MIGRATION_9_10).build()
+        val db = Room.databaseBuilder(context, WorkDatabase::class.java, name).addMigrations(WorkDatabase.MIGRATION_6_7, WorkDatabase.MIGRATION_7_8, WorkDatabase.MIGRATION_8_9, WorkDatabase.MIGRATION_9_10, WorkDatabase.MIGRATION_10_11).build()
         try {
             val dao = db.workDao()
             assertNull(dao.getShift(9)!!.plannedWorkDays)
