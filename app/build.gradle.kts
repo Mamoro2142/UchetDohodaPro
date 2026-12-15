@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.uchetdohodapro"
         minSdk = 23
         targetSdk = 35
-        versionCode = 33
-        versionName = "1.1.17"
+        versionCode = 34
+        versionName = "1.1.17.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
