@@ -74,8 +74,9 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
     var boxes by remember { mutableStateOf("") }
     var hours by remember { mutableStateOf("") }
 
+    val preparedCatalog = LocalPreparedGroupCatalog.current
     var tariffs by remember {
-        mutableStateOf<TariffEntity?>(null)
+        mutableStateOf<TariffEntity?>(preparedCatalog?.tariffs)
     }
 
     val availableShifts = LocalIncomeSnapshot.current.shifts

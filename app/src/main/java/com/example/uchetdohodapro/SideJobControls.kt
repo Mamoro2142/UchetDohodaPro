@@ -38,8 +38,16 @@ internal fun DayEditorHeader(
     var hint by remember(showFirstHint) {
         mutableStateOf(showFirstHint && !prefs.getBoolean("editor_hint_seen", false))
     }
-    LaunchedEffect(hint) {
-        if (hint) prefs.edit().putBoolean("editor_hint_seen", true).apply()
+    val visible = LocalScreenVisible.current
+    var presented by remember { mutableStateOf(false) }
+    LaunchedEffect(hint, visible) {
+        if (hint && visible && !presented) {
+            if (prefs.getBoolean("editor_hint_seen", false)) hint = false
+            else {
+                presented = true
+                prefs.edit().putBoolean("editor_hint_seen", true).apply()
+            }
+        }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

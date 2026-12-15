@@ -1,6 +1,9 @@
 package com.example.uchetdohodapro
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,17 +67,32 @@ internal fun HelpButton(onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HelpSheet(onDismiss: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val visible = LocalScreenVisible.current
     var query by rememberSaveable { mutableStateOf("") }
     val results = remember(query) { searchHelp(query) }
     val searching = query.isNotBlank()
     var toggledCategories by remember(query) { mutableStateOf(setOf<String>()) }
     var expandedTopics by remember(query) { mutableStateOf(setOf<String>()) }
     var preview by remember { mutableStateOf<HelpStep?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = HelpPanel,
-        contentColor = HelpText, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
-        val focus = LocalFocusManager.current
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    val focus = LocalFocusManager.current
+    val dismiss by rememberUpdatedState(onDismiss)
+    // In the same window: the prepared sheet is simply placed over Home, no Dialog/Window creation on tap.
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.48f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClick = { focus.clearFocus(force = true); onDismiss() }))
+        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.94f).imePadding(),
+            color = HelpPanel, contentColor = HelpText,
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(Modifier.fillMaxWidth().height(24.dp).pointerInput(Unit) {
+                var drag = 0f
+                detectVerticalDragGestures(onDragStart = { drag = 0f },
+                    onVerticalDrag = { change, amount -> drag += amount; change.consume() },
+                    onDragEnd = { if (drag > 48.dp.toPx()) dismiss() })
+            }, contentAlignment = Alignment.Center) {
+                Box(Modifier.width(32.dp).height(4.dp).background(HelpMuted, RoundedCornerShape(4.dp)))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Подсказки", fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconButton(onClick = onDismiss, modifier = Modifier.semantics { contentDescription = "Закрыть подсказки" }) { Text("×", fontSize = 25.sp, color = HelpMuted) }
@@ -126,7 +144,8 @@ internal fun HelpSheet(onDismiss: () -> Unit) {
                 }
             }
         }
-        preview?.let { step ->
+        }
+        if (visible) preview?.let { step ->
             AlertDialog(onDismissRequest = { preview = null }, title = { Text(step.screen) }, text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     HelpMiniScreen(step, large = true)

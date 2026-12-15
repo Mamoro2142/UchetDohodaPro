@@ -37,6 +37,7 @@ internal data class GroupCatalog(val tariffs: TariffEntity?, val stored: List<Wo
 
 @Composable
 internal fun observeGroupCatalog(): GroupCatalog? {
+    LocalPreparedGroupCatalog.current?.let { return it }
     val context = LocalContext.current
     val dao = remember(context) { WorkDatabase.getInstance(context).workDao() }
     val flow = remember(dao) { combine(dao.observeTariffs(), dao.observeGroups(), ::GroupCatalog) }

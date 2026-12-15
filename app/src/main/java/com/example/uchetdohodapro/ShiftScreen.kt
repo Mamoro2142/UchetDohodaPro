@@ -127,7 +127,7 @@ fun ShiftScreen(
     // Системный жест "Назад" закрывает
     // подробную статистику выбранной вахты.
     BackHandler(
-        enabled = selectedShift != null
+        enabled = LocalScreenVisible.current && selectedShift != null
     ) {
         selectedShift = null
     }
@@ -137,15 +137,10 @@ fun ShiftScreen(
         if (selectedShift != null && detailsShift == null) selectedShift = null
     }
 
-    if (detailsShift != null) {
-        ShiftDetailsScreen(
-            shift = detailsShift,
-            shiftNumber = shiftNumbers.getValue(detailsShift.id),
-            onBack = {
-                selectedShift = null
-            }
-        )
-    } else {
+    val preparedDetail = detailsShift ?: activeShift ?: latestClosedShift(shifts)
+    val detailOpen = detailsShift != null
+    RetainedScreenDeck(active = if (detailOpen) 1 else 0, modifier = Modifier.fillMaxSize()) {
+    ScreenSlot(!detailOpen) {
 
         Column(
             modifier = Modifier
@@ -424,6 +419,13 @@ fun ShiftScreen(
                 )
             }
         }
+    }
+    ScreenSlot(detailOpen) {
+        preparedDetail?.let { detail -> key(detail.id) {
+            ShiftDetailsScreen(shift = detail, shiftNumber = shiftNumbers.getValue(detail.id),
+                onBack = { selectedShift = null })
+        } }
+    }
     }
     
     if (creatingShift) {

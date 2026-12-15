@@ -82,7 +82,7 @@ fun WorkHistoryScreen() {
         mutableStateOf("")
     }
 
-    BackHandler(enabled = editingDay != null) {
+    BackHandler(enabled = LocalScreenVisible.current && editingDay != null) {
         if (!saving) {
             editingDay = null
             operationError = ""

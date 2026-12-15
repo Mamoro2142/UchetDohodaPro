@@ -18,6 +18,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
+import java.time.LocalDate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,245 +69,161 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun IncomeApp() {
-    // Do not block first draw. Prepare the offline help index once on a worker thread.
+    val catalog = observeGroupCatalog()
+    val context = LocalContext.current
+    val tariffHistoryFlow = remember(context) { WorkDatabase.getInstance(context).workDao().observeTariffHistory() }
+    val tariffHistory by tariffHistoryFlow.collectAsState(initial = null)
+    var helpReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        // Let the existing Room loading screen draw first; the index is CPU work, not UI work.
         withFrameNanos { }
         withContext(Dispatchers.Default) { prepareHelpCatalog() }
+        helpReady = true
     }
-    var selectedTab by rememberSaveable {
-        mutableIntStateOf(0)
+    val history = tariffHistory
+    if (catalog == null || history == null || !helpReady) {
+        StartupLoadingScreen(if (catalog == null || history == null) "Загрузка тарифов и рабочих групп…" else "Подготовка подсказок…")
+        return
     }
-    var shiftDetailsOpen by remember {
-        mutableStateOf(false)
+    CompositionLocalProvider(LocalPreparedGroupCatalog provides catalog, LocalPreparedTariffHistory provides history) {
+        PreparedIncomeApp(catalog)
     }
-    var showTariffs by remember {
-        mutableStateOf(false)
-    }
+}
 
-    var showWorkDay by remember {
-        mutableStateOf(false)
+private const val PAGE_MAIN = 0
+private const val PAGE_DAY = 1
+private const val PAGE_HISTORY = 2
+private const val PAGE_TARIFFS = 3
+private const val PAGE_UPDATES = 4
+private const val PAGE_HELP = 5
+private const val PAGE_LOADING = 6
+
+@Composable
+private fun PreparedIncomeApp(catalog: GroupCatalog) {
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var page by rememberSaveable { mutableIntStateOf(PAGE_MAIN) }
+    var shiftDetailsOpen by remember { mutableStateOf(false) }
+    var measured by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val activeShiftId = LocalIncomeSnapshot.current.shifts.firstOrNull { it.isActive }?.id
+    // A prepared empty editor is replaced when its source rates, active shift or date changes.
+    // Never refresh a draft while the user is editing it.
+    val currentSeed = Triple(LocalDate.now().toString(), catalog, activeShiftId)
+    var daySeed by remember { mutableStateOf(currentSeed) }
+    var tariffSeed by remember { mutableStateOf(catalog) }
+    var daySession by remember { mutableIntStateOf(0) }
+    var tariffSession by remember { mutableIntStateOf(0) }
+    var historySession by remember { mutableIntStateOf(0) }
+    SideEffect {
+        if (page != PAGE_DAY && daySeed != currentSeed) daySeed = currentSeed
+        if (page != PAGE_TARIFFS && tariffSeed != catalog) tariffSeed = catalog
     }
-
-    var showHistory by remember {
-        mutableStateOf(false)
+    fun navigate(target: Int) {
+        focus.clearFocus(force = true)
+        if (page == PAGE_DAY && target != PAGE_DAY) daySession++
+        if (page == PAGE_TARIFFS && target != PAGE_TARIFFS) tariffSession++
+        if (page == PAGE_HISTORY && target != PAGE_HISTORY) historySession++
+        if (target == PAGE_DAY) daySeed = Triple(LocalDate.now().toString(), catalog, activeShiftId)
+        if (target == PAGE_TARIFFS) tariffSeed = catalog
+        page = target
     }
-
-    var showUpdateHistory by rememberSaveable { mutableStateOf(false) }
-
-    // Перехватываем системное действие "Назад".
-    // На главной вкладке оно ничего не делает.
+    fun selectTab(index: Int) {
+        focus.clearFocus(force = true)
+        selectedTab = index
+    }
+    LaunchedEffect(measured) {
+        if (measured) {
+            // All viewport slots have been measured by the layout. Reveal on the next frame.
+            withFrameNanos { }
+            ready = true
+        }
+    }
     BackHandler(enabled = true) {
-        when {
-            showUpdateHistory -> {
-                showUpdateHistory = false
-            }
-
-            showTariffs -> {
-                showTariffs = false
-            }
-
-            showWorkDay -> {
-                showWorkDay = false
-            }
-
-            showHistory -> {
-                showHistory = false
-            }
-
-            selectedTab != 0 -> {
-                selectedTab = 0
-            }
-
-            else -> {
-                // Главная: остаёмся в приложении.
-            }
+        if (ready) when {
+            page != PAGE_MAIN -> navigate(PAGE_MAIN)
+            selectedTab != 0 -> selectTab(0)
+            else -> Unit
         }
     }
-
-    if (showUpdateHistory) {
-        UpdateHistoryScreen(onBack = { showUpdateHistory = false })
-        return
-    }
-
-    if (showTariffs) {
-        TariffsScreen(
-            onBack = {
-                showTariffs = false
-            }
-        )
-        return
-    }
-
-    if (showWorkDay) {
-        WorkDayScreen(
-            onBack = {
-                showWorkDay = false
-            }
-        )
-        return
-    }
-
-    if (showHistory) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Background)
-        ) {
-            TextButton(
-                onClick = {
-                    showHistory = false
-                },
-                modifier = Modifier.padding(
-                    start = 12.dp,
-                    top = 8.dp
-                )
-            ) {
-                Text(
-                    "← Назад",
-                    color = Orange
-                )
-            }
-
-            Box(
-                modifier = Modifier.weight(1f)
-            ) {
-                WorkHistoryScreen()
-            }
-        }
-        return
-    }
-
-    Scaffold(
-        containerColor = Background,
-        bottomBar = {
-            NavigationBar(
-                containerColor = Panel,
-                contentColor = MainText
-            ) {
-                val tabs = listOf(
-                    "Главная",
-                    "Вахта",
-                    "Статистика",
-                    "Профиль"
-                )
-
-                val symbols = listOf(
-                    "⌂",
-                    "▣",
-                    "▥",
-                    "⚙"
-                )
-
-                tabs.forEachIndexed { index, title ->
-                    NavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = {
-                            selectedTab = index
-                        },
-                        icon = {
-                            Text(
-                                text = symbols[index],
-                                fontSize = 20.sp,
-                                color = if (
-                                    selectedTab == index
-                                ) {
-                                    Orange
-                                } else {
-                                    SecondaryText
-                                }
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = title,
-                                fontSize = 10.sp
-                            )
-                        }
-                    )
+    val visible = if (ready) page else PAGE_LOADING
+    RetainedScreenDeck(active = visible,
+        underlay = if (visible == PAGE_HELP) PAGE_MAIN else null,
+        modifier = Modifier.fillMaxSize().onSizeChanged { measured = true }) {
+        ScreenSlot(visible == PAGE_MAIN) {
+            Scaffold(containerColor = Background, bottomBar = {
+                NavigationBar(containerColor = Panel, contentColor = MainText) {
+                    val tabs = listOf("Главная", "Вахта", "Статистика", "Профиль")
+                    val symbols = listOf("⌂", "▣", "▥", "⚙")
+                    tabs.forEachIndexed { index, title ->
+                        NavigationBarItem(selected = selectedTab == index, onClick = { selectTab(index) },
+                            icon = { Text(symbols[index], fontSize = 20.sp,
+                                color = if (selectedTab == index) Orange else SecondaryText) },
+                            label = { Text(title, fontSize = 10.sp) })
+                    }
+                }
+            }) { padding ->
+                var horizontalDrag by remember { mutableFloatStateOf(0f) }
+                RetainedScreenDeck(active = selectedTab,
+                    modifier = Modifier.fillMaxSize().padding(padding).background(Background)
+                        .pointerInput(selectedTab, shiftDetailsOpen) {
+                            if (selectedTab != 1 || !shiftDetailsOpen) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { horizontalDrag = 0f },
+                                    onHorizontalDrag = { change, amount -> horizontalDrag += amount; change.consume() },
+                                    onDragEnd = {
+                                        val threshold = 90.dp.toPx()
+                                        when {
+                                            horizontalDrag < -threshold && selectedTab < 3 -> selectTab(selectedTab + 1)
+                                            horizontalDrag > threshold && selectedTab > 0 -> selectTab(selectedTab - 1)
+                                        }
+                                        horizontalDrag = 0f
+                                    }, onDragCancel = { horizontalDrag = 0f })
+                            }
+                        }) {
+                    ScreenSlot(selectedTab == 0) {
+                        HomeScreen(onAddClick = { navigate(PAGE_DAY) }, onHistoryClick = { navigate(PAGE_HISTORY) },
+                            onHelpClick = { navigate(PAGE_HELP) })
+                    }
+                    ScreenSlot(selectedTab == 1) {
+                        ShiftScreen(onDetailsVisibilityChanged = { shiftDetailsOpen = it })
+                    }
+                    ScreenSlot(selectedTab == 2) { StatisticsScreen() }
+                    ScreenSlot(selectedTab == 3) {
+                        ProfileScreen(onTariffsClick = { navigate(PAGE_TARIFFS) },
+                            onUpdateHistoryClick = { navigate(PAGE_UPDATES) })
+                    }
                 }
             }
         }
-    ) { padding ->
-
-        var horizontalDrag by remember {
-            mutableFloatStateOf(0f)
+        ScreenSlot(visible == PAGE_DAY) {
+            key(daySession, daySeed) { WorkDayScreen(onBack = { navigate(PAGE_MAIN) }, initialDate = daySeed.first) }
         }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .background(Background)
-           .pointerInput(selectedTab, shiftDetailsOpen) {
-    if (!shiftDetailsOpen) {
-        detectHorizontalDragGestures(
-                        onDragStart = {
-                            horizontalDrag = 0f
-                        },
-                        onHorizontalDrag = {
-                                change, dragAmount ->
-                            horizontalDrag += dragAmount
-                            change.consume()
-                        },
-                        onDragEnd = {
-                            val threshold = 90.dp.toPx()
-
-                            when {
-                                horizontalDrag < -threshold &&
-                                    selectedTab < 3 -> {
-                                    selectedTab += 1
-                                }
-
-                                horizontalDrag > threshold &&
-                                    selectedTab > 0 -> {
-                                    selectedTab -= 1
-                                }
-                            }
-
-                            horizontalDrag = 0f
-                        },
-                     onDragCancel = { horizontalDrag = 0f }
-                    )
-                 }
-           }
-        ) {
-            when (selectedTab) {
-                0 -> HomeScreen(
-                    onAddClick = {
-                        if (!showWorkDay) showWorkDay = true
-                    },
-                    onHistoryClick = {
-                        showHistory = true
+        ScreenSlot(visible == PAGE_HISTORY) {
+            key(historySession) {
+                Column(Modifier.fillMaxSize().background(Background)) {
+                    TextButton(onClick = { navigate(PAGE_MAIN) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) {
+                        Text("← Назад", color = Orange)
                     }
-                )
-
-                1 -> ShiftScreen(
-    onDetailsVisibilityChanged = { isOpen ->
-        shiftDetailsOpen = isOpen
-    }
-)
-
-                2 -> StatisticsScreen()
-
-                else -> ProfileScreen(
-                    onTariffsClick = {
-                        showTariffs = true
-                    },
-                    onUpdateHistoryClick = { showUpdateHistory = true }
-                )
+                    Box(Modifier.weight(1f)) { WorkHistoryScreen() }
+                }
             }
         }
+        ScreenSlot(visible == PAGE_TARIFFS) {
+            key(tariffSession, tariffSeed) { TariffsScreen(onBack = { navigate(PAGE_MAIN) }) }
+        }
+        ScreenSlot(visible == PAGE_UPDATES) { UpdateHistoryScreen(onBack = { navigate(PAGE_MAIN) }) }
+        ScreenSlot(visible == PAGE_HELP) { HelpSheet(onDismiss = { navigate(PAGE_MAIN) }) }
+        ScreenSlot(visible == PAGE_LOADING) { StartupLoadingScreen("Создание экранов приложения…") }
     }
-
 }
 
 @Composable
 private fun HomeScreen(
     onAddClick: () -> Unit,
-    onHistoryClick: () -> Unit
+    onHistoryClick: () -> Unit,
+    onHelpClick: () -> Unit
 ) {
-    var showHelp by rememberSaveable { mutableStateOf(false) }
-    if (showHelp) HelpSheet(onDismiss = { showHelp = false })
     val appearance = checkNotNull(LocalWinterAppearance.current)
     val winterEnabled = appearance.enabled
     val winterHintSeen = appearance.hintSeen
@@ -359,7 +279,7 @@ private fun HomeScreen(
                     Text("Твой заработок под контролем", color = SecondaryText, fontSize = 14.sp)
                 }
                 WinterToggle(winterEnabled, togglePhase, onToggle = appearance::toggle)
-                HelpButton(onClick = { showHelp = true })
+                HelpButton(onClick = onHelpClick)
             }
 
             if (showWinterHint(winterEnabled, winterHintSeen)) {

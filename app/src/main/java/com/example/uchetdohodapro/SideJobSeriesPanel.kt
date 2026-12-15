@@ -25,7 +25,8 @@ import java.time.temporal.ChronoUnit
 @Composable
 internal fun SideJobSeriesPanel(days: List<WorkDayEntity>) {
     var today by remember { mutableStateOf(LocalDate.now()) }
-    LaunchedEffect(Unit) { while (true) { today = LocalDate.now(); delay(30_000) } }
+    val visible = LocalScreenVisible.current
+    LaunchedEffect(visible) { today = LocalDate.now(); while (visible) { delay(30_000); today = LocalDate.now() } }
     val series = remember(days, today) { sideJobSeries(days, today) }
     if (series.isEmpty()) return
     val context = LocalContext.current

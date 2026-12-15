@@ -53,7 +53,7 @@ fun ShiftDetailsScreen(
     val scope = rememberCoroutineScope()
     val shifts = data.shifts
     val shiftNumbers = shifts.sortedBy { it.id }.mapIndexed { i, s -> s.id to i + 1 }.toMap()
-    BackHandler(enabled = addDate != null || editDay != null) {
+    BackHandler(enabled = LocalScreenVisible.current && (addDate != null || editDay != null)) {
         if (!saving) { addDate = null; editDay = null; editError = "" }
     }
     addDate?.let { date ->
@@ -85,8 +85,15 @@ fun ShiftDetailsScreen(
     }
 
     var calendarToday by remember { mutableStateOf(LocalDate.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
+    val visible = LocalScreenVisible.current
+    var firstShown by remember(shift.id) { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        calendarToday = LocalDate.now()
+        if (visible && !firstShown) {
+            if (shift.isActive) selectedCalendarDate = calendarToday
+            firstShown = true
+        }
+        while (visible) {
             calendarToday = LocalDate.now()
             kotlinx.coroutines.delay(30_000L)
         }

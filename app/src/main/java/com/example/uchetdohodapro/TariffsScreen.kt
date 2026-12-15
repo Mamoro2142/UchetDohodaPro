@@ -75,21 +75,26 @@ fun TariffsScreen(
 
     val model: TariffViewModel = viewModel(factory = factory)
     val loadedTariffs by model.tariffs.collectAsState()
-    val tariffs = loadedTariffs?.value
-    val historyFlow = remember(database) { database.workDao().observeTariffHistory() }
-    val history by historyFlow.collectAsState(initial = emptyList())
+    val prepared = LocalPreparedGroupCatalog.current
+    val tariffs = if (prepared != null) prepared.tariffs else loadedTariffs?.value
+    val preparedHistory = LocalPreparedTariffHistory.current
+    val history = if (preparedHistory != null) preparedHistory else {
+        val historyFlow = remember(database) { database.workDao().observeTariffHistory() }
+        val localHistory by historyFlow.collectAsState(initial = emptyList())
+        localHistory
+    }
 
-    var picks by rememberSaveable { mutableStateOf("") }
-    var weight by rememberSaveable { mutableStateOf("") }
-    var volume by rememberSaveable { mutableStateOf("") }
-    var boxes by rememberSaveable { mutableStateOf("") }
-    var hours by rememberSaveable { mutableStateOf("") }
-    var initialized by rememberSaveable { mutableStateOf(false) }
+    var picks by rememberSaveable { mutableStateOf(tariffs?.picksRate?.toEditableRate().orEmpty()) }
+    var weight by rememberSaveable { mutableStateOf(tariffs?.weightRate?.toEditableRate().orEmpty()) }
+    var volume by rememberSaveable { mutableStateOf(tariffs?.volumeRate?.toEditableRate().orEmpty()) }
+    var boxes by rememberSaveable { mutableStateOf(tariffs?.boxesRate?.toEditableRate().orEmpty()) }
+    var hours by rememberSaveable { mutableStateOf(tariffs?.hoursRate?.toEditableRate().orEmpty()) }
+    var initialized by rememberSaveable { mutableStateOf(prepared != null || loadedTariffs != null) }
     var showGroups by rememberSaveable { mutableStateOf(false) }
     var validationMessage by rememberSaveable { mutableStateOf("") }
     val message = validationMessage.ifBlank { model.message }
 
-    LaunchedEffect(loadedTariffs, showGroups) {
+    LaunchedEffect(tariffs, loadedTariffs, showGroups) {
         val saved = tariffs
         if (saved != null && !initialized) {
             picks = saved.picksRate.toEditableRate()
@@ -98,18 +103,12 @@ fun TariffsScreen(
             boxes = saved.boxesRate.toEditableRate()
             hours = saved.hoursRate.toEditableRate()
             initialized = true
-        } else if (loadedTariffs != null && saved == null && !initialized) {
+        } else if ((prepared != null || loadedTariffs != null) && saved == null && !initialized) {
             initialized = true
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(TariffBackground)
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp)
-    ) {
+    val header: @Composable () -> Unit = {
         WinterPageHeader()
         Button(
     onClick = { if (showGroups) { initialized = false; showGroups = false } else onBack() },
@@ -152,11 +151,17 @@ Spacer(Modifier.height(18.dp))
         OutlinedButton(onClick = { showGroups = !showGroups; if (!showGroups) initialized = false }, enabled = !model.saving, modifier = Modifier.fillMaxWidth()) {
             Text(if (showGroups) "Основные тарифы" else "Рабочие группы")
         }
-        if (showGroups) {
-            Spacer(Modifier.height(12.dp))
-            GroupSettingsPanel()
-            return@Column
-        }
+    }
+    RetainedScreenDeck(active = if (showGroups) 1 else 0, modifier = Modifier.fillMaxSize()) {
+        ScreenSlot(!showGroups) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TariffBackground)
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp)
+    ) {
+        header()
         Spacer(Modifier.height(12.dp))
 
         TariffInput(
@@ -256,6 +261,15 @@ Spacer(Modifier.height(18.dp))
         Spacer(Modifier.height(24.dp))
         TariffHistoryPanel(tariffs, history)
 
+    }
+        }
+        ScreenSlot(showGroups) {
+            Column(Modifier.fillMaxSize().background(TariffBackground).verticalScroll(rememberScrollState()).padding(20.dp)) {
+                header()
+                Spacer(Modifier.height(12.dp))
+                GroupSettingsPanel()
+            }
+        }
     }
 }
 

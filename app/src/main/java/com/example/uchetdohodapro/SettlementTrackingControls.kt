@@ -52,9 +52,10 @@ internal fun SettlementRequestButton(
     val submitted = shift.settlementSubmittedDate?.let(LocalDate::parse)
     val act = shift.settlementActDate?.let(LocalDate::parse)
     val paid = shift.settlementPaidDate?.let(LocalDate::parse)
-    LaunchedEffect(shift.id, submitted, paid) {
+    val visible = LocalScreenVisible.current
+    LaunchedEffect(shift.id, submitted, paid, visible) {
         today = LocalDate.now()
-        if (submitted != null && paid == null) while (true) {
+        if (visible && submitted != null && paid == null) while (true) {
             delay(30_000L)
             today = LocalDate.now()
         }
