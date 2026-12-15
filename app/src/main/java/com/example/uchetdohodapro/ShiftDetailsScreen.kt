@@ -84,6 +84,14 @@ fun ShiftDetailsScreen(
         return
     }
 
+    var calendarToday by remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            calendarToday = LocalDate.now()
+            kotlinx.coroutines.delay(30_000L)
+        }
+    }
+
     val sortedDays = days.sortedWith(compareByDescending { parseStoredDate(it.date) ?: LocalDate.MIN })
 
     fun money(value: Double): String {
@@ -188,9 +196,10 @@ fun ShiftDetailsScreen(
         HorizontalDivider()
 
         Text("Остаток к получению: ${money(totalIncome - advances - fines)}", style = MaterialTheme.typography.titleMedium)
+        if (!shift.isActive) SettlementRequestButton(shift, days, data.pauses, advances, enabled = !saving)
         ShiftMonthCalendar(shift, days, selected = selectedCalendarDate, onSelect = { selectedCalendarDate = it },
-            onEdit = { editDay = it; editError = "" }, onAdd = { addDate = it })
-        ShiftCalendarSummary(shift, days)
+            onEdit = { editDay = it; editError = "" }, onAdd = { addDate = it }, today = calendarToday)
+        ShiftCalendarSummary(shift, days, today = calendarToday)
         MoneyOperationsPanel(shift.id)
         HorizontalDivider()
 

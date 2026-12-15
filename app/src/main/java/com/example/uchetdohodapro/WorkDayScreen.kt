@@ -126,6 +126,7 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

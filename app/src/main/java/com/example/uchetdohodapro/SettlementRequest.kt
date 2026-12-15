@@ -18,15 +18,13 @@ internal fun latestClosedShift(shifts: List<ShiftEntity>): ShiftEntity? = shifts
 
 internal fun settlementRequestText(
     shift: ShiftEntity, days: List<WorkDayEntity>, pauses: List<ShiftPauseEntity>, advances: Double,
-    profile: SettlementProfile = SettlementProfile()
+    profile: SettlementProfile = SettlementProfile(), today: LocalDate = LocalDate.now()
 ): String {
     val fmt = DateTimeFormatter.ofPattern("dd.MM.uuuu")
     val periods = pauses.filter { it.shiftId == shift.id }.sortedBy { it.startDate }
-    val work = days.filter { it.shiftId == shift.id }.mapNotNull { parseStoredDate(it.date) }.distinct().sorted()
-    val weekends = work.zipWithNext().flatMap { (a, b) ->
-        generateSequence(a.plusDays(1)) { it.plusDays(1) }.takeWhile { it < b }
-            .filter { d -> periods.none { it.contains(d) } }.toList()
-    }
+    val calendar = ShiftCalendarModel(shift, days, pauses, today)
+    val work = calendar.workDates()
+    val weekends = calendar.restDates()
     val pauseLabels = periods.mapNotNull { p ->
         val first = work.firstOrNull() ?: return@mapNotNull null
         val from = maxOf(first, LocalDate.parse(p.startDate))

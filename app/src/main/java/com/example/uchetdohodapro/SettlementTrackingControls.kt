@@ -1,0 +1,212 @@
+package com.example.uchetdohodapro
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.uchetdohodapro.data.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val TrackingOrange = Color(0xFFFF8A24)
+private val TrackingGreen = Color(0xFF43D17D)
+private val TrackingBlue = Color(0xFF66B7EF)
+private val TrackingPanel = Color(0xFF1C2023)
+
+private fun workingDaysLabel(days: Long): String {
+    val unit = when {
+        days % 100 in 11L..14L -> "рабочих дней"
+        days % 10 == 1L -> "рабочий день"
+        days % 10 in 2L..4L -> "рабочих дня"
+        else -> "рабочих дней"
+    }
+    return "$days $unit"
+}
+
+@Composable
+internal fun SettlementRequestButton(
+    shift: ShiftEntity, days: List<WorkDayEntity>, pauses: List<ShiftPauseEntity>, advances: Double, enabled: Boolean
+) {
+    if (shift.isActive) return
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val dao = remember(context) { WorkDatabase.getInstance(context).workDao() }
+    val scope = rememberCoroutineScope()
+    var menu by remember(shift.id) { mutableStateOf(false) }
+    var pending by remember(shift.id) { mutableStateOf<SettlementEvent?>(null) }
+    var editingReceipt by remember(shift.id) { mutableStateOf(false) }
+    var busy by remember(shift.id) { mutableStateOf(false) }
+    var error by remember(shift.id) { mutableStateOf<String?>(null) }
+    var today by remember(shift.id) { mutableStateOf(LocalDate.now()) }
+    val submitted = shift.settlementSubmittedDate?.let(LocalDate::parse)
+    val act = shift.settlementActDate?.let(LocalDate::parse)
+    val paid = shift.settlementPaidDate?.let(LocalDate::parse)
+    LaunchedEffect(shift.id, submitted, paid) {
+        today = LocalDate.now()
+        if (submitted != null && paid == null) while (true) {
+            delay(30_000L)
+            today = LocalDate.now()
+        }
+    }
+    val fmt = remember { DateTimeFormatter.ofPattern("dd.MM.uuuu") }
+    fun copyText() {
+        clipboard.setText(AnnotatedString(settlementRequestText(shift, days, pauses, advances, loadSettlementProfile(context))))
+        Toast.makeText(context, "Заявление на расчёт скопировано", Toast.LENGTH_SHORT).show()
+    }
+    fun openReceipt(event: SettlementEvent, edit: Boolean = false) {
+        error = null
+        today = LocalDate.now()
+        editingReceipt = edit
+        pending = event
+    }
+    fun record(event: SettlementEvent, date: LocalDate = LocalDate.now(), edit: Boolean = false) {
+        if (busy) return
+        error = null
+        busy = true
+        scope.launch {
+            try {
+                if (event == SettlementEvent.SUBMIT) dao.recordSettlementEvent(shift.id, event, date)
+                else dao.saveSettlementReceiptDate(shift.id, event, date, edit)
+                today = LocalDate.now()
+                if (event == SettlementEvent.SUBMIT) copyText()
+                menu = false
+                pending = null
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = e.message ?: "Не удалось сохранить дату" }
+            finally { busy = false }
+        }
+    }
+    if (submitted == null) {
+        Button(onClick = { error = null; menu = true }, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = TrackingOrange, contentColor = Color(0xFF111315))) {
+            Text("Подать на расчёт")
+        }
+    } else {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = TrackingPanel)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text(when { paid != null -> "Оплата получена"; act != null -> "Акт получен"; else -> "Подано на расчёт" },
+                    color = if (act != null) TrackingGreen else TrackingBlue, fontWeight = FontWeight.Bold)
+                Text("Дата подачи: ${submitted.format(fmt)}", style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                if (act == null) {
+                    Text("Ожидание акта", style = MaterialTheme.typography.titleMedium)
+                    Text(workingDaysLabel(settlementBusinessDays(submitted, today)), color = TrackingOrange, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Button(onClick = { openReceipt(SettlementEvent.ACT) }, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = TrackingOrange, contentColor = Color(0xFF111315))) { Text("Пришёл акт") }
+                } else {
+                    Text("Акт получен через ${workingDaysLabel(settlementBusinessDays(submitted, act))}", color = TrackingGreen, fontWeight = FontWeight.Medium)
+                    ReceiptDateRow("Дата акта: ${act.format(fmt)}", enabled && !busy) { openReceipt(SettlementEvent.ACT, true) }
+                    HorizontalDivider()
+                    if (paid == null) {
+                        Text("Ожидание оплаты", style = MaterialTheme.typography.titleMedium)
+                        Text(workingDaysLabel(settlementBusinessDays(act, today)), color = TrackingOrange, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Button(onClick = { openReceipt(SettlementEvent.PAID) }, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = TrackingOrange, contentColor = Color(0xFF111315))) { Text("Пришла оплата") }
+                    } else {
+                        Text("Оплата получена через ${workingDaysLabel(settlementBusinessDays(act, paid))}", color = TrackingGreen, fontWeight = FontWeight.Medium)
+                        ReceiptDateRow("Дата оплаты: ${paid.format(fmt)}", enabled && !busy) { openReceipt(SettlementEvent.PAID, true) }
+                        HorizontalDivider()
+                        Text("Общий срок ожидания", style = MaterialTheme.typography.bodyMedium)
+                        Text(workingDaysLabel(settlementBusinessDays(submitted, paid)), color = TrackingGreen, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Text("Считаются понедельник–пятница, без дня начала отсчёта.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { copyText() }, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth()) { Text("Скопировать расчёт") }
+            }
+        }
+    }
+    if (!menu && pending == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (menu) AlertDialog(onDismissRequest = { if (!busy) menu = false }, title = { Text("Расчёт по вахте") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { copyText(); menu = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Скопировать расчёт") }
+            Text("Только копирование данных, без начала ожидания.", style = MaterialTheme.typography.bodySmall)
+            Button(onClick = { record(SettlementEvent.SUBMIT) }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = TrackingOrange, contentColor = Color(0xFF111315))) { Text("Подать на расчёт") }
+            Text("Копирует текст и запускает отсчёт. Отправьте заявление работодателю самостоятельно.", style = MaterialTheme.typography.bodySmall)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }, confirmButton = { TextButton(onClick = { menu = false }, enabled = !busy) { Text("Отмена") } })
+    pending?.let { event ->
+        val lower = if (event == SettlementEvent.ACT) submitted else act
+        val upper = if (event == SettlementEvent.ACT && paid != null) minOf(today, paid) else today
+        val existing = if (event == SettlementEvent.ACT) act else paid
+        if (lower != null && lower <= upper) {
+            key(shift.id, event, editingReceipt) {
+                SettlementReceiptDateDialog(
+                    event = event, editing = editingReceipt,
+                    initial = (existing ?: today).coerceIn(lower, upper),
+                    earliest = lower, latest = upper, busy = busy, error = error,
+                    onDismiss = { if (!busy) { pending = null; error = null } },
+                    onSave = { date -> record(event, date, editingReceipt) }
+                )
+            }
+        } else {
+            AlertDialog(onDismissRequest = { if (!busy) pending = null },
+                title = { Text("Проверьте даты расчёта") },
+                text = { Text("Нет допустимых дат. Проверьте дату предыдущего этапа и системную дату телефона.") },
+                confirmButton = { TextButton(onClick = { pending = null }, enabled = !busy) { Text("Закрыть") } })
+        }
+    }
+}
+
+@Composable
+private fun ReceiptDateRow(label: String, enabled: Boolean, onEdit: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = onEdit, enabled = enabled) { Text("Изменить", color = if (enabled) TrackingOrange else MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+private const val ReceiptDayMillis = 86_400_000L
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettlementReceiptDateDialog(
+    event: SettlementEvent, editing: Boolean, initial: LocalDate,
+    earliest: LocalDate, latest: LocalDate, busy: Boolean, error: String?,
+    onDismiss: () -> Unit, onSave: (LocalDate) -> Unit
+) {
+    // Material date picker represents calendar dates as UTC midnight, not local instants.
+    val allowed = remember(earliest, latest) {
+        object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                LocalDate.ofEpochDay(utcTimeMillis / ReceiptDayMillis) in earliest..latest
+            override fun isSelectableYear(year: Int): Boolean = year in earliest.year..latest.year
+        }
+    }
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = initial.toEpochDay() * ReceiptDayMillis,
+        initialDisplayedMonthMillis = initial.toEpochDay() * ReceiptDayMillis,
+        yearRange = earliest.year..latest.year, selectableDates = allowed
+    )
+    val selected = state.selectedDateMillis?.let { LocalDate.ofEpochDay(it / ReceiptDayMillis) }
+    val label = if (event == SettlementEvent.ACT) "Дата получения акта" else "Дата получения оплаты"
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = { selected?.let(onSave) }, enabled = !busy && selected != null && selected in earliest..latest) {
+                Text(if (editing) "Сохранить" else "Подтвердить")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Отмена") } }
+    ) {
+        Column {
+            DatePicker(state = state, title = {
+                Text(label, modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp),
+                    style = MaterialTheme.typography.titleSmall)
+            }, showModeToggle = true)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) }
+        }
+    }
+}

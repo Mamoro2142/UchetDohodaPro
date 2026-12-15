@@ -349,7 +349,7 @@ fun ShiftScreen(
                             ShiftPauseControls(shift, enabled = !busy)
                         }
 
-                        if (shift.id == latestClosedId) {
+                        if (!shift.isActive) {
                             SettlementRequestButton(
                                 shift = shift,
                                 days = workDays,

@@ -37,9 +37,8 @@ private fun statusLabel(status: ShiftDayStatus) = when (status) {
 }
 
 @Composable
-fun ShiftMonthCalendar(shift: ShiftEntity, days: List<WorkDayEntity>, selected: LocalDate, onSelect: (LocalDate) -> Unit, onEdit: (WorkDayEntity) -> Unit, onAdd: (LocalDate) -> Unit) {
+fun ShiftMonthCalendar(shift: ShiftEntity, days: List<WorkDayEntity>, selected: LocalDate, onSelect: (LocalDate) -> Unit, onEdit: (WorkDayEntity) -> Unit, onAdd: (LocalDate) -> Unit, today: LocalDate = LocalDate.now()) {
     val pauses = LocalIncomeSnapshot.current.pauses
-    val today = LocalDate.now()
     val model = remember(shift, days, pauses, today) { ShiftCalendarModel(shift, days, pauses, today) }
     val month = YearMonth.from(selected)
     val dates = model.monthDates(month)
@@ -123,7 +122,7 @@ fun ShiftMonthCalendar(shift: ShiftEntity, days: List<WorkDayEntity>, selected: 
                         if (selected > today) Text("Запланированный день паузы", style = MaterialTheme.typography.bodySmall)
                     }
                     ShiftDayStatus.REST -> {
-                        Text("Выходной между рабочими сменами", style = MaterialTheme.typography.bodySmall)
+                        Text("День без рабочей смены", style = MaterialTheme.typography.bodySmall)
                         if (model.canAdd(selected)) OutlinedButton(onClick = { onAdd(selected) }, modifier = Modifier.fillMaxWidth()) { Text("Добавить рабочий день") }
                     }
                     ShiftDayStatus.NONE -> Text("Записи отсутствуют", color = CalendarGray)

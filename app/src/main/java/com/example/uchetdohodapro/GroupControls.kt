@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -257,9 +258,12 @@ internal fun GroupedDayForm(
     var validation by remember { mutableStateOf("") }
     val candidates = (original.values.map { it.source.id to (it.source.name to it.source.entries().map { e -> e.definition.name }) } + available.map { it.id to (it.name to it.definitions().map { d -> d.name }) }).distinctBy { it.first }
     val activeDrafts = selected.mapNotNull { drafts[it] }
+    val groupFocus = remember(activeDrafts.map { it.source.id }) {
+        List(activeDrafts.size) { FocusRequester() }
+    }
     val storedDate = if (day != null && parseStoredDate(day.date)?.toString() == date) day.date else date
     val result = runCatching { withDayGroups((day ?: WorkDayEntity(date = date)).copy(date = storedDate, shiftId = if (isSideJob) null else shiftId, isSideJob = isSideJob), activeDrafts.map { it.result() }) }.getOrNull()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         WinterPageHeader()
         TextButton(onClick = onBack, enabled = !busy) { Text("← Назад") }
         if (choosing) {
@@ -295,7 +299,7 @@ internal fun GroupedDayForm(
                     Text("Изменить группы / добавить ещё")
                 }
             }
-            activeDrafts.forEach { draft -> key(draft.source.id) {
+            activeDrafts.forEachIndexed { groupIndex, draft -> key(draft.source.id) {
                 Card(Modifier.fillMaxWidth().seasonalCard()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -307,6 +311,8 @@ internal fun GroupedDayForm(
                                 DayMetricInput(entry.definition.id, entry.definition.name, draft.input[i], entry.definition.rate)
                             },
                             enabled = !busy && !saved,
+                            firstFocus = groupFocus[groupIndex],
+                            nextGroupFocus = groupFocus.getOrNull(groupIndex + 1),
                             onValueChange = { i, value ->
                                 val current = drafts[draft.source.id] ?: draft
                                 drafts = drafts + (draft.source.id to current.copy(input = current.input.mapIndexed { j, v -> if (i == j) value else v }))

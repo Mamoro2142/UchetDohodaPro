@@ -5,12 +5,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import android.widget.Toast
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import com.example.uchetdohodapro.data.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -51,9 +48,10 @@ fun ShiftPauseControls(shift: ShiftEntity, enabled: Boolean = true) {
 }
 
 @Composable
-fun ShiftCalendarSummary(shift: ShiftEntity, days: List<WorkDayEntity>) {
+fun ShiftCalendarSummary(shift: ShiftEntity, days: List<WorkDayEntity>, today: LocalDate = LocalDate.now()) {
     val all = LocalIncomeSnapshot.current.pauses
-    val work = days.filter { it.shiftId == shift.id && !it.isSideJob }.mapNotNull { parseStoredDate(it.date) }.distinct().sorted()
+    val calendar = remember(shift, days, all, today) { ShiftCalendarModel(shift, days, all, today) }
+    val work = calendar.workDates()
     val first = work.firstOrNull()
     val pauses = all.filter { it.shiftId == shift.id }.mapNotNull { p ->
         val from = maxOf(first ?: return@mapNotNull null, LocalDate.parse(p.startDate))
@@ -61,9 +59,8 @@ fun ShiftCalendarSummary(shift: ShiftEntity, days: List<WorkDayEntity>) {
         else p.copy(startDate = from.toString())
     }
     val fmt = DateTimeFormatter.ofPattern("dd.MM.uuuu")
-    val weekends = remember(work, pauses) { work.zipWithNext().flatMap { (a,b) -> generateSequence(a.plusDays(1)) { it.plusDays(1) }.takeWhile { it < b }.filter { d -> pauses.none { it.contains(d) } }.toList() } }
+    val weekends = remember(calendar) { calendar.restDates() }
     val pauseLabels = pauses.map { p -> LocalDate.parse(p.startDate).format(fmt) + " — " + (p.resumeDate?.let { LocalDate.parse(it).minusDays(1).format(fmt) } ?: "по настоящее время") }
-    val today = LocalDate.now()
     val pauseDays = pauses.sumOf { p ->
         val start = LocalDate.parse(p.startDate)
         val end = minOf(p.resumeDate?.let { LocalDate.parse(it) } ?: today.plusDays(1), today.plusDays(1))
@@ -100,22 +97,3 @@ fun ShiftCalendarSummary(shift: ShiftEntity, days: List<WorkDayEntity>) {
     }
 }
 
-@Composable
-internal fun SettlementRequestButton(
-    shift: ShiftEntity,
-    days: List<WorkDayEntity>,
-    pauses: List<ShiftPauseEntity>,
-    advances: Double,
-    enabled: Boolean
-) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    OutlinedButton(
-        onClick = {
-            clipboard.setText(AnnotatedString(settlementRequestText(shift, days, pauses, advances, loadSettlementProfile(context))))
-            Toast.makeText(context, "Заявление на расчёт скопировано", Toast.LENGTH_SHORT).show()
-        },
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Прошу поставить на расчёт") }
-}

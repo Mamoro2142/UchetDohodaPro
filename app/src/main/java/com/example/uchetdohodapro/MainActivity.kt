@@ -295,6 +295,8 @@ private fun HomeScreen(
     onAddClick: () -> Unit,
     onHistoryClick: () -> Unit
 ) {
+    var showHelp by rememberSaveable { mutableStateOf(false) }
+    if (showHelp) HelpSheet(onDismiss = { showHelp = false })
     val appearance = checkNotNull(LocalWinterAppearance.current)
     val winterEnabled = appearance.enabled
     val winterHintSeen = appearance.hintSeen
@@ -350,6 +352,7 @@ private fun HomeScreen(
                     Text("Твой заработок под контролем", color = SecondaryText, fontSize = 14.sp)
                 }
                 WinterToggle(winterEnabled, togglePhase, onToggle = appearance::toggle)
+                HelpButton(onClick = { showHelp = true })
             }
 
             if (showWinterHint(winterEnabled, winterHintSeen)) {
