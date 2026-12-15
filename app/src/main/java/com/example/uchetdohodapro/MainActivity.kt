@@ -24,6 +24,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.uchetdohodapro.data.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val Background = Color(0xFF111315)
 private val Panel = Color(0xFF1C2023)
@@ -63,6 +65,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun IncomeApp() {
+    // Do not block first draw. Prepare the offline help index once on a worker thread.
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withContext(Dispatchers.Default) { prepareHelpCatalog() }
+    }
     var selectedTab by rememberSaveable {
         mutableIntStateOf(0)
     }

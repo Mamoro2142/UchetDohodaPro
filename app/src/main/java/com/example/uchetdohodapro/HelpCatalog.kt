@@ -132,22 +132,38 @@ internal val helpCatalog = listOf(
     ))
 )
 
-// Search is local, case-insensitive and supports common Russian word forms.
-private fun helpWords(text: String): List<String> = Regex("[\\p{L}\\p{N}]+").findAll(text.lowercase(Locale.ROOT).replace('ё', 'е')).map { it.value }.toList()
+// Build the normalized index once, not on every keystroke. The catalog is bundled offline.
+private val helpWordPattern = Regex("[\\p{L}\\p{N}]+")
+private val helpEndings = listOf("иями", "ями", "ами", "ого", "ему", "ыми", "ими", "иях", "ях", "ах", "ов", "ев", "ей", "ом", "ем", "ую", "юю", "ая", "яя", "ое", "ее", "ые", "ие", "ой", "ый", "ий", "а", "я", "ы", "и", "у", "ю", "е", "о")
+private fun helpWords(text: String): List<String> = helpWordPattern.findAll(text.lowercase(Locale.ROOT).replace('ё', 'е')).map { it.value }.toList()
 private fun helpStem(word: String): String {
     if (word.length <= 3) return word
-    val endings = listOf("иями", "ями", "ами", "ого", "ему", "ыми", "ими", "иях", "иях", "ях", "ах", "ов", "ев", "ей", "ом", "ем", "ую", "юю", "ая", "яя", "ое", "ее", "ые", "ие", "ой", "ый", "ий", "а", "я", "ы", "и", "у", "ю", "е", "о")
-    return endings.firstOrNull { word.endsWith(it) && word.length - it.length >= 3 }?.let { word.dropLast(it.length) } ?: word
+    return helpEndings.firstOrNull { word.endsWith(it) && word.length - it.length >= 3 }?.let { word.dropLast(it.length) } ?: word
 }
+private class HelpSearchIndex(private val catalog: List<HelpCategory>) {
+    private data class Entry(val topic: HelpTopic, val words: Set<String>, val stems: Set<String>)
+    private val entries = catalog.map { category ->
+        category.topics.map { topic ->
+            val words = helpWords(category.name + " " + topic.question + " " + topic.note + " " + topic.steps.joinToString(" ") { "${it.screen} ${it.control} ${it.instruction}" }).toSet()
+            Entry(topic, words, words.map(::helpStem).toSet())
+        }
+    }
+    fun search(query: String): List<HelpCategory> {
+        val terms = helpWords(query).distinct().map { it to helpStem(it) }
+        if (terms.isEmpty()) return catalog
+        return catalog.mapIndexedNotNull { index, category ->
+            val hits = entries[index].filter { entry ->
+                terms.all { (term, stem) -> term in entry.words || stem in entry.stems || entry.words.any { it.startsWith(term) } }
+            }.map { it.topic }
+            if (hits.isEmpty()) null else category.copy(topics = hits)
+        }
+    }
+}
+// PUBLICATION allows an early tap to proceed even if the background warm-up is still running.
+// The index is immutable; only one published instance is retained.
+private val defaultHelpIndex by lazy(LazyThreadSafetyMode.PUBLICATION) { HelpSearchIndex(helpCatalog) }
+internal fun prepareHelpCatalog() { defaultHelpIndex }
 internal fun searchHelp(query: String, catalog: List<HelpCategory> = helpCatalog): List<HelpCategory> {
-    val terms = helpWords(query)
-    if (terms.isEmpty()) return catalog
-    fun matches(text: String): Boolean {
-        val words = helpWords(text)
-        return terms.all { term -> words.any { word -> word == term || word.startsWith(term) || helpStem(word) == helpStem(term) } }
-    }
-    return catalog.mapNotNull { category ->
-        val hits = category.topics.filter { topic -> matches(category.name + " " + topic.question + " " + topic.note + " " + topic.steps.joinToString(" ") { "${it.screen} ${it.control} ${it.instruction}" }) }
-        if (hits.isEmpty()) null else category.copy(topics = hits)
-    }
+    if (query.isBlank()) return catalog
+    return (if (catalog === helpCatalog) defaultHelpIndex else HelpSearchIndex(catalog)).search(query)
 }

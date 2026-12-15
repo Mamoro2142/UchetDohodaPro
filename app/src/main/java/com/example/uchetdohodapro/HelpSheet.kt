@@ -1,7 +1,7 @@
 package com.example.uchetdohodapro
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,10 +17,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -33,6 +38,19 @@ private val HelpDark = Color(0xFF111315)
 private val HelpMuted = Color(0xFF9DA5AB)
 private val HelpText = Color(0xFFF4F5F6)
 private val HelpGreen = Color(0xFF43D17D)
+
+// A real 16 dp chevron: stable dimensions regardless of font or text scaling.
+@Composable
+private fun HelpChevron(expanded: Boolean) {
+    Canvas(Modifier.size(16.dp)) {
+        val path = Path().apply {
+            moveTo(size.width * .20f, size.height * (if (expanded) .62f else .38f))
+            lineTo(size.width * .50f, size.height * (if (expanded) .32f else .68f))
+            lineTo(size.width * .80f, size.height * (if (expanded) .62f else .38f))
+        }
+        drawPath(path, HelpOrange, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
 
 @Composable
 internal fun HelpButton(onClick: () -> Unit) {
@@ -53,10 +71,10 @@ internal fun HelpSheet(onDismiss: () -> Unit) {
     var toggledCategories by remember(query) { mutableStateOf(setOf<String>()) }
     var expandedTopics by remember(query) { mutableStateOf(setOf<String>()) }
     var preview by remember { mutableStateOf<HelpStep?>(null) }
-    val focus = LocalFocusManager.current
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = HelpPanel,
         contentColor = HelpText, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        val focus = LocalFocusManager.current
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Подсказки", fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconButton(onClick = onDismiss, modifier = Modifier.semantics { contentDescription = "Закрыть подсказки" }) { Text("×", fontSize = 25.sp, color = HelpMuted) }
@@ -69,39 +87,39 @@ internal fun HelpSheet(onDismiss: () -> Unit) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
             Text(if (searching) "Найдено: ${results.sumOf { it.topics.size }} · Разделов: ${results.size}" else "Всего подсказок: ${helpCatalog.sumOf { it.topics.size }}",
                 color = HelpMuted, style = MaterialTheme.typography.bodySmall)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (results.isEmpty()) item {
                     Text("Ничего не найдено. Попробуй другое слово: тариф, вахта, акт, копия.", color = HelpMuted, modifier = Modifier.padding(vertical = 16.dp))
                 }
                 results.forEach { category ->
-                    item(key = category.name) {
-                        val open = searching != (category.name in toggledCategories)
-                        Card(Modifier.fillMaxWidth().seasonalCard(14.dp), shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF272C30)), border = BorderStroke(1.dp, Color(0xFF41464A))) {
-                            Column {
-                                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                    val open = searching != (category.name in toggledCategories)
+                    item(key = "category:${category.name}", contentType = "helpCategory") {
+                        // No animated winter decoration per row. Keep the existing dark palette.
+                        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF272C30)),
+                            border = BorderStroke(1.dp, Color(0xFF41464A))) {
+                            Row(Modifier.fillMaxWidth().semantics { stateDescription = if (open) "Раскрыто" else "Свёрнуто" }
+                                .clickable(role = Role.Button) {
                                     focus.clearFocus()
                                     toggledCategories = if (category.name in toggledCategories) toggledCategories - category.name else toggledCategories + category.name
-                                }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(category.name, color = HelpOrange, fontWeight = FontWeight.SemiBold)
-                                        Text("Подсказок: ${category.topics.size}", color = HelpMuted, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    Text(if (open) "⌃" else "⌄", color = HelpOrange, fontSize = 23.sp)
-                                }
-                                AnimatedVisibility(open) {
-                                    Column(Modifier.padding(start = 9.dp, end = 9.dp, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        category.topics.forEach { topic ->
-                                            key(topic.question) {
-                                                val expanded = topic.question in expandedTopics
-                                                HelpTopicCard(topic, expanded, onToggle = {
-                                                    focus.clearFocus()
-                                                    expandedTopics = if (expanded) expandedTopics - topic.question else expandedTopics + topic.question
-                                                }, onPreview = { preview = it })
-                                            }
-                                        }
-                                    }
-                                }
+                                }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(category.name, color = HelpOrange, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(category.topics.size.toString(), color = HelpMuted, style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.semantics { contentDescription = "Подсказок: ${category.topics.size}" })
+                                HelpChevron(open)
+                            }
+                        }
+                    }
+                    // Each question is an independent lazy item. Closed sections do not create their contents.
+                    if (open) category.topics.forEach { topic ->
+                        item(key = "topic:${category.name}:${topic.question}", contentType = "helpTopic") {
+                            val expanded = topic.question in expandedTopics
+                            Box(Modifier.padding(start = 8.dp)) {
+                                HelpTopicCard(topic, expanded, onToggle = {
+                                    focus.clearFocus()
+                                    expandedTopics = if (expanded) expandedTopics - topic.question else expandedTopics + topic.question
+                                }, onPreview = { preview = it })
                             }
                         }
                     }
@@ -124,12 +142,12 @@ internal fun HelpSheet(onDismiss: () -> Unit) {
 private fun HelpTopicCard(topic: HelpTopic, expanded: Boolean, onToggle: () -> Unit, onPreview: (HelpStep) -> Unit) {
     Column(Modifier.fillMaxWidth().background(HelpPanel, RoundedCornerShape(12.dp))
         .border(1.dp, if (expanded) HelpOrange else Color(0xFF41464A), RoundedCornerShape(12.dp))) {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().semantics { stateDescription = if (expanded) "Раскрыто" else "Свёрнуто" }.clickable(role = Role.Button, onClick = onToggle).heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(topic.question, color = HelpText, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(6.dp))
-            Text(if (expanded) "⌃" else "⌄", color = HelpOrange, fontSize = 20.sp)
+            HelpChevron(expanded)
         }
-        AnimatedVisibility(expanded) {
+        if (expanded) {
             Column(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(topic.note, color = HelpMuted, style = MaterialTheme.typography.bodySmall)
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
