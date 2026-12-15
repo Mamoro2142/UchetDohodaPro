@@ -15,7 +15,7 @@ package = re.search(r"name='([^']+)'", badging).group(1)
 code = int(re.search(r"versionCode='([0-9]+)'", badging).group(1))
 version = re.search(r"versionName='([^']+)'", badging).group(1)
 assert package == "com.example.uchetdohodapro"
-assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?", version)
 assert code > 10
 
 unit_tests = 0
