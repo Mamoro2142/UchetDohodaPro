@@ -30,4 +30,15 @@ class HelpCatalogTest {
             assertTrue(topic.question, searchHelp(topic.question).flatMap { it.topics }.contains(topic))
         }
     }
+    @Test fun preparedIndexPreservesGroupedResultsAndCustomCatalog() {
+        val before = searchHelp("вахта")
+        prepareHelpCatalog()
+        assertEquals(before, searchHelp("вахта"))
+        assertEquals(before, searchHelp("ВАХТЫ"))
+        assertEquals(helpCatalog, searchHelp("?!"))
+        val custom = listOf(HelpCategory("Особая категория", listOf(HelpTopic("Смены", "Пояснение", emptyList()))))
+        assertEquals(custom, searchHelp("особая", custom))
+        assertTrue(searchHelp("вахта", custom).isEmpty())
+        assertTrue(searchHelp("особая").isEmpty())
+    }
 }
