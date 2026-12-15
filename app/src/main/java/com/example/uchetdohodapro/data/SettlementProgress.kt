@@ -1,0 +1,78 @@
+package com.example.uchetdohodapro.data
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+enum class SettlementEvent { SUBMIT, ACT, PAID }
+
+/** Counts Mon–Fri in (start, end]; the initial day is zero. */
+internal fun settlementBusinessDays(start: LocalDate, end: LocalDate): Long {
+    if (end <= start) return 0
+    val elapsed = ChronoUnit.DAYS.between(start, end)
+    val weeks = elapsed / 7
+    return weeks * 5 + (1..(elapsed % 7).toInt()).count { offset ->
+        start.plusDays(weeks * 7 + offset).dayOfWeek !in setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+    }
+}
+
+internal fun validateSettlementProgress(shift: ShiftEntity) {
+    fun parse(value: String?): LocalDate? = value?.let { LocalDate.parse(it) }
+    val submitted = parse(shift.settlementSubmittedDate)
+    val act = parse(shift.settlementActDate)
+    val paid = parse(shift.settlementPaidDate)
+    if (submitted == null) {
+        require(act == null && paid == null) { "Сначала подайте на расчёт" }
+        return
+    }
+    val end = shift.endDate?.let(::parseStoredDate)
+    require(!shift.isActive && end != null && submitted >= end) { "Дата подачи не может быть раньше окончания вахты" }
+    require(act == null || act >= submitted) { "Дата акта раньше подачи" }
+    require(paid == null || (act != null && paid >= act)) { "Дата оплаты раньше акта" }
+}
+
+/** Keep recorded milestones immutable on repeated actions. */
+internal fun advanceSettlement(shift: ShiftEntity, event: SettlementEvent, date: LocalDate): ShiftEntity {
+    require(!shift.isActive) { "Сначала завершите вахту" }
+    validateSettlementProgress(shift)
+    val updated = when (event) {
+        SettlementEvent.SUBMIT -> if (shift.settlementSubmittedDate != null) shift else shift.copy(settlementSubmittedDate = date.toString())
+        SettlementEvent.ACT -> {
+            require(shift.settlementSubmittedDate != null) { "Сначала подайте на расчёт" }
+            if (shift.settlementActDate != null) shift else shift.copy(settlementActDate = date.toString())
+        }
+        SettlementEvent.PAID -> {
+            require(shift.settlementActDate != null) { "Сначала подтвердите получение акта" }
+            if (shift.settlementPaidDate != null) shift else shift.copy(settlementPaidDate = date.toString())
+        }
+    }
+    validateSettlementProgress(updated)
+    return updated
+}
+
+/** Record an actual receipt date, or explicitly correct an existing receipt.
+ * Ordinary repeat confirmations remain idempotent; corrections preserve other milestones.
+ */
+internal fun setSettlementReceiptDate(
+    shift: ShiftEntity, event: SettlementEvent, date: LocalDate, today: LocalDate,
+    editExisting: Boolean = false
+): ShiftEntity {
+    require(event == SettlementEvent.ACT || event == SettlementEvent.PAID) { "Можно изменить дату акта или оплаты" }
+    require(!shift.isActive) { "Сначала завершите вахту" }
+    require(date <= today) { "Дата получения не может быть в будущем" }
+    validateSettlementProgress(shift)
+    if (!editExisting) return advanceSettlement(shift, event, date)
+    val updated = when (event) {
+        SettlementEvent.ACT -> {
+            require(shift.settlementActDate != null) { "Сначала подтвердите получение акта" }
+            shift.copy(settlementActDate = date.toString())
+        }
+        SettlementEvent.PAID -> {
+            require(shift.settlementPaidDate != null) { "Сначала подтвердите получение оплаты" }
+            shift.copy(settlementPaidDate = date.toString())
+        }
+        SettlementEvent.SUBMIT -> error("Дата подачи не изменяется")
+    }
+    validateSettlementProgress(updated)
+    return updated
+}

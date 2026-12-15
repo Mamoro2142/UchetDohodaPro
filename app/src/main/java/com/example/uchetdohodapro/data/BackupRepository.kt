@@ -60,11 +60,14 @@ object BackupFormat {
             put("shifts", JSONArray().apply { snapshot.shifts.forEach { s ->
                 put(JSONObject().put("id", s.id).put("startDate", s.startDate)
                     .put("endDate", s.endDate ?: JSONObject.NULL).put("isActive", s.isActive)
-                    .put("plannedWorkDays", s.plannedWorkDays ?: JSONObject.NULL))
+                    .put("plannedWorkDays", s.plannedWorkDays ?: JSONObject.NULL)
+                    .put("settlementSubmittedDate", s.settlementSubmittedDate ?: JSONObject.NULL)
+                    .put("settlementActDate", s.settlementActDate ?: JSONObject.NULL)
+                    .put("settlementPaidDate", s.settlementPaidDate ?: JSONObject.NULL))
             } })
         }.toString()
         return JSONObject().put("applicationId", "com.example.uchetdohodapro")
-            .put("formatVersion", 10).put("payload", payload).put("sha256", digest(payload))
+            .put("formatVersion", 11).put("payload", payload).put("sha256", digest(payload))
             .toString().also { require(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Слишком большая копия" } }
     }
 
@@ -73,7 +76,7 @@ object BackupFormat {
         val envelope = JSONObject(text)
         require(envelope.getString("applicationId") == "com.example.uchetdohodapro") { "Файл другого приложения" }
         val version = envelope.get("formatVersion")
-        require(version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10) { "Неподдерживаемая версия резервной копии" }
+        require(version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11) { "Неподдерживаемая версия резервной копии" }
         val payload = envelope.getString("payload")
         require(digest(payload) == envelope.getString("sha256")) { "Нарушена целостность файла" }
         val json = JSONObject(payload)
@@ -104,31 +107,34 @@ object BackupFormat {
                 picksRate = d.number("picksRate"), weightRate = d.number("weightRate"),
                 volumeRate = d.number("volumeRate"), boxesRate = d.number("boxesRate"), hoursRate = d.number("hoursRate"),
                 shiftId = if (d.get("shiftId") == JSONObject.NULL) null else d.id("shiftId"),
-                groupsJson = if ((version == 7 || version == 8 || version == 9 || version == 10) && !d.isNull("groups")) d.getJSONArray("groups").toString() else null,
-                isSideJob = if (version == 9 || version == 10) { require(d.get("isSideJob") is Boolean); d.getBoolean("isSideJob") } else false,
-                sideJobSeriesId = if (version == 10 && d.get("sideJobSeriesId") != JSONObject.NULL) d.id("sideJobSeriesId") else null
+                groupsJson = if ((version == 7 || version == 8 || version == 9 || version == 10 || version == 11) && !d.isNull("groups")) d.getJSONArray("groups").toString() else null,
+                isSideJob = if (version == 9 || version == 10 || version == 11) { require(d.get("isSideJob") is Boolean); d.getBoolean("isSideJob") } else false,
+                sideJobSeriesId = if ((version == 10 || version == 11) && d.get("sideJobSeriesId") != JSONObject.NULL) d.id("sideJobSeriesId") else null
             ) },
             objects("shifts").map { s ->
                 require(s.get("isActive") is Boolean)
                 ShiftEntity(s.id("id"), s.getString("startDate"),
                     if (s.get("endDate") == JSONObject.NULL) null else s.getString("endDate"), s.getBoolean("isActive"),
-                    if ((version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10) || s.get("plannedWorkDays") == JSONObject.NULL) null else {
+                    if ((version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11) || s.get("plannedWorkDays") == JSONObject.NULL) null else {
                         val plan = s.id("plannedWorkDays")
                         require(plan <= Int.MAX_VALUE) { "Некорректный план смен" }
                         plan.toInt()
-                    })
+                    },
+                    if (version == 11 && s.get("settlementSubmittedDate") != JSONObject.NULL) s.getString("settlementSubmittedDate") else null,
+                    if (version == 11 && s.get("settlementActDate") != JSONObject.NULL) s.getString("settlementActDate") else null,
+                    if (version == 11 && s.get("settlementPaidDate") != JSONObject.NULL) s.getString("settlementPaidDate") else null)
             },
             if (version == 1 || version == 2) emptyList() else objects("operations").map { o ->
                 MoneyOperationEntity(o.id("id"), if (o.get("shiftId") == JSONObject.NULL) null else o.id("shiftId"),
                     o.getString("date"), o.getString("type"), o.id("amountMinor"), o.getString("comment"))
             },
-            if (version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10) objects("pauses").map { p -> ShiftPauseEntity(p.id("id"), p.id("shiftId"), p.getString("startDate"), if (p.isNull("resumeDate")) null else p.getString("resumeDate")) } else emptyList(),
-            if (version == 6 || version == 7 || version == 8 || version == 9 || version == 10) objects("tariffHistory").map { t ->
+            if (version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11) objects("pauses").map { p -> ShiftPauseEntity(p.id("id"), p.id("shiftId"), p.getString("startDate"), if (p.isNull("resumeDate")) null else p.getString("resumeDate")) } else emptyList(),
+            if (version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11) objects("tariffHistory").map { t ->
                 TariffHistoryEntity(t.id("id"), t.number("picksRate"), t.number("weightRate"),
                     t.number("volumeRate"), t.number("boxesRate"), t.number("hoursRate"),
                     if (t.isNull("savedAt")) null else t.id("savedAt"))
             } else emptyList(),
-            if (version == 7 || version == 8 || version == 9 || version == 10) objects("groups").map { g ->
+            if (version == 7 || version == 8 || version == 9 || version == 10 || version == 11) objects("groups").map { g ->
                 WorkGroupEntity(g.id("id"), g.getString("name"), g.getInt("mask"), g.getJSONArray("rates").toString(),
                     if (g.isNull("savedAt")) null else g.id("savedAt"), g.getJSONArray("history").toString())
             } else emptyList()
@@ -169,6 +175,7 @@ object BackupFormat {
         require(snapshot.days.all { it.id > 0 } && snapshot.days.map { it.id }.distinct().size == snapshot.days.size) { "Повторные ID дней" }
         require(snapshot.shifts.all { it.id > 0 } && snapshot.shifts.map { it.id }.distinct().size == snapshot.shifts.size) { "Повторные ID вахт" }
         require(snapshot.shifts.all { it.plannedWorkDays == null || it.plannedWorkDays > 0 }) { "Некорректный план смен" }
+        snapshot.shifts.forEach { validateSettlementProgress(it) }
         val ids = snapshot.shifts.map { it.id }.toSet()
         require(snapshot.operations.all { it.id > 0 } && snapshot.operations.map { it.id }.distinct().size == snapshot.operations.size) { "Повторные ID операций" }
         require(snapshot.operations.all { (it.shiftId == null || it.shiftId in ids) &&

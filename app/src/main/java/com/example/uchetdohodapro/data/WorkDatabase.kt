@@ -84,7 +84,10 @@ data class ShiftEntity(
     val startDate: String,
     val endDate: String? = null,
     val isActive: Boolean = true,
-    val plannedWorkDays: Int? = null
+    val plannedWorkDays: Int? = null,
+    val settlementSubmittedDate: String? = null,
+    val settlementActDate: String? = null,
+    val settlementPaidDate: String? = null
 )
 
 @Entity(tableName = "shift_pauses", foreignKeys = [ForeignKey(entity = ShiftEntity::class, parentColumns = ["id"], childColumns = ["shiftId"], onDelete = ForeignKey.CASCADE)], indices = [Index("shiftId")])
@@ -147,6 +150,7 @@ private fun validateShiftDates(shift: ShiftEntity) {
     require(start != null && (shift.endDate == null || end != null)) { "Укажите правильные даты вахты" }
     require(end == null || !end.isBefore(start)) { "Окончание раньше начала вахты" }
     require(!shift.isActive || shift.endDate == null) { "У активной вахты не должно быть даты окончания" }
+    validateSettlementProgress(shift)
 }
 
 const val ADVANCE = "advance"
@@ -487,7 +491,9 @@ interface WorkDao {
     @Transaction
     suspend fun updateShift(shift: ShiftEntity) {
         val old = getShift(shift.id) ?: error("Вахта уже удалена")
-        validateShiftDates(shift)
+        val updated = shift.copy(settlementSubmittedDate = old.settlementSubmittedDate,
+            settlementActDate = old.settlementActDate, settlementPaidDate = old.settlementPaidDate)
+        validateShiftDates(updated)
         require(!shift.isActive || countOtherActiveShifts(shift.id) == 0) { "Уже существует другая активная вахта" }
         if (old.startDate != shift.startDate || old.endDate != shift.endDate) {
             require(backupDays().filter { it.shiftId == shift.id }.all { dayBelongsToShift(it.date, shift) }) {
@@ -506,9 +512,25 @@ interface WorkDao {
             LocalDate.parse(p.startDate) >= parseStoredDate(shift.startDate)!! &&
                 (shift.isActive || (p.resumeDate != null && LocalDate.parse(p.resumeDate).minusDays(1) <= parseStoredDate(shift.endDate!!)!!))
         }) { "Сначала завершите паузу или проверьте даты вахты" }
-        check(updateShiftRaw(shift) == 1) { "Вахта уже удалена" }
+        check(updateShiftRaw(updated) == 1) { "Вахта уже удалена" }
     }
     
+    /** Transactional stage transition: repeated or out-of-order presses cannot reset the dates. */
+    @Transaction
+    suspend fun recordSettlementEvent(shiftId: Long, event: SettlementEvent, date: LocalDate) {
+        val current = getShift(shiftId) ?: error("Вахта уже удалена")
+        val updated = advanceSettlement(current, event, date)
+        if (updated != current) check(updateShiftRaw(updated) == 1) { "Вахта уже удалена" }
+    }
+
+    /** Receipt corrections are explicit, transactional and checked against the latest stored dates. */
+    @Transaction
+    suspend fun saveSettlementReceiptDate(shiftId: Long, event: SettlementEvent, date: LocalDate, editExisting: Boolean) {
+        val current = getShift(shiftId) ?: error("Вахта уже удалена")
+        val updated = setSettlementReceiptDate(current, event, date, LocalDate.now(), editExisting)
+        if (updated != current) check(updateShiftRaw(updated) == 1) { "Вахта уже удалена" }
+    }
+
     @Query(
         "UPDATE work_days SET shiftId = NULL " +
         "WHERE shiftId = :shiftId"
@@ -544,7 +566,7 @@ interface WorkDao {
         TariffHistoryEntity::class,
         WorkGroupEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class WorkDatabase : RoomDatabase() {
@@ -638,6 +660,14 @@ abstract class WorkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `shifts` ADD COLUMN `settlementSubmittedDate` TEXT")
+                db.execSQL("ALTER TABLE `shifts` ADD COLUMN `settlementActDate` TEXT")
+                db.execSQL("ALTER TABLE `shifts` ADD COLUMN `settlementPaidDate` TEXT")
+            }
+        }
+
         fun getInstance(context: Context): WorkDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -649,7 +679,7 @@ abstract class WorkDatabase : RoomDatabase() {
                         MIGRATION_1_2,
                         MIGRATION_2_3,
                         MIGRATION_3_4,
-                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
+                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12
                     )
                     .build()
                     .also { INSTANCE = it }
