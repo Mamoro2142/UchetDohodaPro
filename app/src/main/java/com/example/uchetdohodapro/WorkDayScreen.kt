@@ -122,7 +122,9 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
 
     val targetShiftId = if (isSideJob) null else if (automaticShift) activeShiftId else selectedShiftId
 
-    val income = dayFromInput(date, listOf(picks, weight, volume, boxes, hours), tariffs ?: TariffEntity(), targetShiftId).calculateIncome()
+    val inputValues = listOf(picks, weight, volume, boxes, hours)
+    val previewDay = dayFromInput(date, inputValues, tariffs ?: TariffEntity(), targetShiftId).copy(isSideJob = isSideJob)
+    val income = previewDay.calculateIncome()
 
     Column(
         modifier = Modifier
@@ -262,6 +264,7 @@ private fun LegacyWorkDayScreen(onBack: () -> Unit = {}, initialDate: String? = 
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold
                 )
+                DayMotivation(previewDay, tariffs != null && inputValues.all { it.isBlank() || parseNonNegativeNumber(it) != null })
             }
         }
 

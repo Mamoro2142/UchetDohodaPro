@@ -1,15 +1,11 @@
 package com.example.uchetdohodapro
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Constraints
 
 /** Propagates visibility into nested retained screens. Never launch dialogs or consume a hint while hidden. */
@@ -51,15 +47,3 @@ internal fun ScreenSlot(visible: Boolean, content: @Composable () -> Unit) {
     }
 }
 
-@Composable
-internal fun StartupLoadingScreen(stage: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Учёт дохода Pro", style = MaterialTheme.typography.headlineSmall,
-                color = Color(0xFFFF8A24))
-            CircularProgressIndicator()
-            Text(stage, color = MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}

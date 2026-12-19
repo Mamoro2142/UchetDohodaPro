@@ -31,7 +31,7 @@ internal sealed interface IncomeLoadState {
 
 /** Activity-scoped: one observer for each table, independent of the selected screen. */
 internal class IncomeDataViewModel(application: Application) : AndroidViewModel(application) {
-    private val dao = WorkDatabase.getInstance(application).workDao()
+    private val app = application
     private val _state = MutableStateFlow<IncomeLoadState>(IncomeLoadState.Loading)
     val state = _state.asStateFlow()
     private var observation: Job? = null
@@ -45,6 +45,7 @@ internal class IncomeDataViewModel(application: Application) : AndroidViewModel(
         _state.value = IncomeLoadState.Loading
         observation = viewModelScope.launch {
             try {
+                val dao = withContext(Dispatchers.IO) { WorkDatabase.getInstance(app).workDao() }
                 dao.observeIncomeSnapshots().collect { snapshot ->
                     val previous = (_state.value as? IncomeLoadState.Ready)?.data
                     _state.value = IncomeLoadState.Ready(snapshot)
@@ -66,26 +67,24 @@ internal val LocalIncomeSnapshot = compositionLocalOf<IncomeSnapshot> {
 
 @Composable
 internal fun IncomeDataHost(content: @Composable () -> Unit) {
+    val startup = LocalStartup.current
     val model: IncomeDataViewModel = viewModel()
     val state by model.state.collectAsState()
     when (val current = state) {
         is IncomeLoadState.Ready -> CompositionLocalProvider(LocalIncomeSnapshot provides current.data) {
+            SideEffect { startup.complete(1) }
             val event by model.recordEvent.collectAsState()
             Box(Modifier.fillMaxSize()) {
                 content()
                 RecordCelebration(event, Modifier.matchParentSize())
             }
         }
-        IncomeLoadState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator()
-                Text("Загрузка данных…")
-            }
-        }
+        IncomeLoadState.Loading -> Unit
         IncomeLoadState.Failed -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            SideEffect { startup.fail() }
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Не удалось загрузить данные")
-                Button(onClick = model::reload) { Text("Повторить") }
+                Button(onClick = { startup.restart(); model.reload() }) { Text("Повторить") }
             }
         }
     }

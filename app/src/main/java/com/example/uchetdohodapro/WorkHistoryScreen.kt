@@ -459,8 +459,10 @@ internal fun WorkDayEditScreen(
         mutableStateOf("")
     }
 
-    val income = day.copy(picks = parseNonNegativeNumber(picks), weight = parseNonNegativeNumber(weight),
-        volume = parseNonNegativeNumber(volume), boxes = parseNonNegativeNumber(boxes), hours = parseNonNegativeNumber(hours)).calculateIncome()
+    val previewDay = day.copy(date = date, shiftId = if (isSideJob) null else selectedShiftId, isSideJob = isSideJob,
+        picks = parseNonNegativeNumber(picks), weight = parseNonNegativeNumber(weight),
+        volume = parseNonNegativeNumber(volume), boxes = parseNonNegativeNumber(boxes), hours = parseNonNegativeNumber(hours))
+    val income = previewDay.calculateIncome()
 
     Column(
         modifier = Modifier
@@ -587,6 +589,7 @@ internal fun WorkDayEditScreen(
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold
                 )
+                DayMotivation(previewDay, listOf(picks, weight, volume, boxes, hours).all { it.isBlank() || parseNonNegativeNumber(it) != null })
             }
         }
 

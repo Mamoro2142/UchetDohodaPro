@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import com.example.uchetdohodapro.data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.text.SimpleDateFormat
@@ -31,7 +33,7 @@ private val groupOrange = Color(0xFFFF8A24)
 private val groupGreen = Color(0xFF43D17D)
 
 internal data class GroupCatalog(val tariffs: TariffEntity?, val stored: List<WorkGroupEntity>) {
-    val groups get() = availableGroups(tariffs, stored)
+    val groups = availableGroups(tariffs, stored)
     val configured get() = stored.isNotEmpty()
 }
 
@@ -40,7 +42,7 @@ internal fun observeGroupCatalog(): GroupCatalog? {
     LocalPreparedGroupCatalog.current?.let { return it }
     val context = LocalContext.current
     val dao = remember(context) { WorkDatabase.getInstance(context).workDao() }
-    val flow = remember(dao) { combine(dao.observeTariffs(), dao.observeGroups(), ::GroupCatalog) }
+    val flow = remember(dao) { combine(dao.observeTariffs(), dao.observeGroups(), ::GroupCatalog).flowOn(Dispatchers.Default) }
     val catalog by flow.collectAsState(initial = null)
     return catalog
 }
@@ -325,6 +327,7 @@ internal fun GroupedDayForm(
             } }
             Card(Modifier.fillMaxWidth().seasonalCard()) { Column(Modifier.padding(16.dp)) {
                 Text("Общий заработок за день"); Text(result?.let { formatRubles(it.calculateIncome()) } ?: "Проверьте показатели", color = groupGreen, style = MaterialTheme.typography.headlineSmall)
+                DayMotivation(result, activeDrafts.all { it.valid() })
                 Text("Групп: ${selected.size} · 1 рабочий день", style = MaterialTheme.typography.bodySmall)
             } }
             if (validation.isNotBlank() || error.isNotBlank()) Text(validation.ifBlank { error }, color = MaterialTheme.colorScheme.error)

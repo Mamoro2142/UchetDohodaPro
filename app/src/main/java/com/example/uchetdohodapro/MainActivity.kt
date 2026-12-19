@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import java.time.LocalDate
@@ -60,7 +59,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Background
                 ) {
-                    IncomeDataHost { MoneyAnimationHost { WinterThemeHost { IncomeApp() } } }
+                    IncomePreferencesHost { StartupHost { IncomeDataHost { MoneyAnimationHost { WinterThemeHost { IncomeApp() } } } } }
                 }
             }
         }
@@ -69,6 +68,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun IncomeApp() {
+    val startup = LocalStartup.current
     val catalog = observeGroupCatalog()
     val context = LocalContext.current
     val tariffHistoryFlow = remember(context) { WorkDatabase.getInstance(context).workDao().observeTariffHistory() }
@@ -81,10 +81,9 @@ private fun IncomeApp() {
         helpReady = true
     }
     val history = tariffHistory
-    if (catalog == null || history == null || !helpReady) {
-        StartupLoadingScreen(if (catalog == null || history == null) "Загрузка тарифов и рабочих групп…" else "Подготовка подсказок…")
-        return
-    }
+    SideEffect { if (catalog != null && history != null) startup.complete(2) }
+    if (catalog == null || history == null || !helpReady) return
+    SideEffect { startup.complete(3) }
     CompositionLocalProvider(LocalPreparedGroupCatalog provides catalog, LocalPreparedTariffHistory provides history) {
         PreparedIncomeApp(catalog)
     }
@@ -103,7 +102,8 @@ private fun PreparedIncomeApp(catalog: GroupCatalog) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var page by rememberSaveable { mutableIntStateOf(PAGE_MAIN) }
     var shiftDetailsOpen by remember { mutableStateOf(false) }
-    var measured by remember { mutableStateOf(false) }
+    val startup = LocalStartup.current
+    var prepared by remember { mutableIntStateOf(0) }
     var ready by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val activeShiftId = LocalIncomeSnapshot.current.shifts.firstOrNull { it.isActive }?.id
@@ -132,12 +132,17 @@ private fun PreparedIncomeApp(catalog: GroupCatalog) {
         focus.clearFocus(force = true)
         selectedTab = index
     }
-    LaunchedEffect(measured) {
-        if (measured) {
-            // All viewport slots have been measured by the layout. Reveal on the next frame.
+    LaunchedEffect(Unit) {
+        // Compose one retained page per rendered frame. The loader is already visible.
+        for (step in 1..9) {
             withFrameNanos { }
-            ready = true
+            prepared = step
+            withFrameNanos { }
+            startup.complete(3 + step)
         }
+        ready = true
+        withFrameNanos { }
+        startup.finish()
     }
     BackHandler(enabled = true) {
         if (ready) when {
@@ -149,9 +154,9 @@ private fun PreparedIncomeApp(catalog: GroupCatalog) {
     val visible = if (ready) page else PAGE_LOADING
     RetainedScreenDeck(active = visible,
         underlay = if (visible == PAGE_HELP) PAGE_MAIN else null,
-        modifier = Modifier.fillMaxSize().onSizeChanged { measured = true }) {
+        modifier = Modifier.fillMaxSize()) {
         ScreenSlot(visible == PAGE_MAIN) {
-            Scaffold(containerColor = Background, bottomBar = {
+            if (prepared >= 1) Scaffold(containerColor = Background, bottomBar = {
                 NavigationBar(containerColor = Panel, contentColor = MainText) {
                     val tabs = listOf("Главная", "Вахта", "Статистика", "Профиль")
                     val symbols = listOf("⌂", "▣", "▥", "⚙")
@@ -186,21 +191,21 @@ private fun PreparedIncomeApp(catalog: GroupCatalog) {
                             onHelpClick = { navigate(PAGE_HELP) })
                     }
                     ScreenSlot(selectedTab == 1) {
-                        ShiftScreen(onDetailsVisibilityChanged = { shiftDetailsOpen = it })
+                        if (prepared >= 2) ShiftScreen(onDetailsVisibilityChanged = { shiftDetailsOpen = it })
                     }
-                    ScreenSlot(selectedTab == 2) { StatisticsScreen() }
+                    ScreenSlot(selectedTab == 2) { if (prepared >= 3) StatisticsScreen() }
                     ScreenSlot(selectedTab == 3) {
-                        ProfileScreen(onTariffsClick = { navigate(PAGE_TARIFFS) },
+                        if (prepared >= 4) ProfileScreen(onTariffsClick = { navigate(PAGE_TARIFFS) },
                             onUpdateHistoryClick = { navigate(PAGE_UPDATES) })
                     }
                 }
             }
         }
         ScreenSlot(visible == PAGE_DAY) {
-            key(daySession, daySeed) { WorkDayScreen(onBack = { navigate(PAGE_MAIN) }, initialDate = daySeed.first) }
+            if (prepared >= 5) key(daySession, daySeed) { WorkDayScreen(onBack = { navigate(PAGE_MAIN) }, initialDate = daySeed.first) }
         }
         ScreenSlot(visible == PAGE_HISTORY) {
-            key(historySession) {
+            if (prepared >= 6) key(historySession) {
                 Column(Modifier.fillMaxSize().background(Background)) {
                     TextButton(onClick = { navigate(PAGE_MAIN) }, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) {
                         Text("← Назад", color = Orange)
@@ -210,11 +215,11 @@ private fun PreparedIncomeApp(catalog: GroupCatalog) {
             }
         }
         ScreenSlot(visible == PAGE_TARIFFS) {
-            key(tariffSession, tariffSeed) { TariffsScreen(onBack = { navigate(PAGE_MAIN) }) }
+            if (prepared >= 7) key(tariffSession, tariffSeed) { TariffsScreen(onBack = { navigate(PAGE_MAIN) }) }
         }
-        ScreenSlot(visible == PAGE_UPDATES) { UpdateHistoryScreen(onBack = { navigate(PAGE_MAIN) }) }
-        ScreenSlot(visible == PAGE_HELP) { HelpSheet(onDismiss = { navigate(PAGE_MAIN) }) }
-        ScreenSlot(visible == PAGE_LOADING) { StartupLoadingScreen("Создание экранов приложения…") }
+        ScreenSlot(visible == PAGE_UPDATES) { if (prepared >= 8) UpdateHistoryScreen(onBack = { navigate(PAGE_MAIN) }) }
+        ScreenSlot(visible == PAGE_HELP) { if (prepared >= 9) HelpSheet(onDismiss = { navigate(PAGE_MAIN) }) }
+        ScreenSlot(visible == PAGE_LOADING) { }
     }
 }
 
@@ -224,6 +229,7 @@ private fun HomeScreen(
     onHistoryClick: () -> Unit,
     onHelpClick: () -> Unit
 ) {
+    val prefs = LocalIncomePreferences.current
     val appearance = checkNotNull(LocalWinterAppearance.current)
     val winterEnabled = appearance.enabled
     val winterHintSeen = appearance.hintSeen
@@ -288,6 +294,7 @@ private fun HomeScreen(
             }
             Spacer(Modifier.height(22.dp))
 
+            if (prefs.visible(HomeBlock.INCOME)) {
             Card(
                 modifier = Modifier.fillMaxWidth().winterCard(winterPhase),
                 shape = RoundedCornerShape(22.dp),
@@ -340,11 +347,13 @@ private fun HomeScreen(
             }
 
             Spacer(Modifier.height(14.dp))
-            if (activeShift?.plannedWorkDays != null) {
+            }
+            if (prefs.visible(HomeBlock.PROGRESS) && activeShift?.plannedWorkDays != null) {
                 ShiftProgressCard(activeShift, currentDays, winterPhase)
                 Spacer(Modifier.height(14.dp))
             }
 
+            if (prefs.visible(HomeBlock.SUMMARY) || prefs.visible(HomeBlock.AGENCY)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -352,7 +361,7 @@ private fun HomeScreen(
                 horizontalArrangement =
                     Arrangement.spacedBy(12.dp)
             ) {
-                Card(
+                if (prefs.visible(HomeBlock.SUMMARY)) Card(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
@@ -422,7 +431,7 @@ private fun HomeScreen(
                     }
                 }
 
-                Card(
+                if (prefs.visible(HomeBlock.AGENCY)) Card(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
@@ -456,6 +465,7 @@ private fun HomeScreen(
             }
 
             Spacer(Modifier.height(22.dp))
+            }
 
             Button(
                 onClick = onAddClick,
@@ -494,6 +504,7 @@ private fun HomeScreen(
                 )
             }
 
+            if (prefs.visible(HomeBlock.RECENT)) {
             Spacer(Modifier.height(20.dp))
 
             Text(
@@ -572,6 +583,7 @@ private fun HomeScreen(
                 }
             }
         }
+    }
     }
 }
 
@@ -702,6 +714,8 @@ private fun ProfileScreen(
         Spacer(Modifier.height(14.dp))
         SettlementProfileCard()
         Spacer(Modifier.height(20.dp))
+        HomePreferencesCard()
+        Spacer(Modifier.height(14.dp))
         UpdateHistoryEntry(onClick = onUpdateHistoryClick)
     }
 }

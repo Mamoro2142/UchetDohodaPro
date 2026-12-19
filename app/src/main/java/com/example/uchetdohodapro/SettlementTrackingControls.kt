@@ -44,11 +44,13 @@ internal fun SettlementRequestButton(
     val dao = remember(context) { WorkDatabase.getInstance(context).workDao() }
     val scope = rememberCoroutineScope()
     var menu by remember(shift.id) { mutableStateOf(false) }
+    var submissionDraft by remember(shift.id) { mutableStateOf(LocalDate.now()) }
     var pending by remember(shift.id) { mutableStateOf<SettlementEvent?>(null) }
     var editingReceipt by remember(shift.id) { mutableStateOf(false) }
     var busy by remember(shift.id) { mutableStateOf(false) }
     var error by remember(shift.id) { mutableStateOf<String?>(null) }
     var today by remember(shift.id) { mutableStateOf(LocalDate.now()) }
+    val end = shift.endDate?.let(::parseStoredDate)
     val submitted = shift.settlementSubmittedDate?.let(LocalDate::parse)
     val act = shift.settlementActDate?.let(LocalDate::parse)
     val paid = shift.settlementPaidDate?.let(LocalDate::parse)
@@ -77,10 +79,10 @@ internal fun SettlementRequestButton(
         busy = true
         scope.launch {
             try {
-                if (event == SettlementEvent.SUBMIT) dao.recordSettlementEvent(shift.id, event, date)
+                if (event == SettlementEvent.SUBMIT) dao.saveSettlementSubmissionDate(shift.id, date, edit)
                 else dao.saveSettlementReceiptDate(shift.id, event, date, edit)
                 today = LocalDate.now()
-                if (event == SettlementEvent.SUBMIT) copyText()
+                if (event == SettlementEvent.SUBMIT && !edit) copyText()
                 menu = false
                 pending = null
             } catch (e: CancellationException) { throw e }
@@ -89,7 +91,7 @@ internal fun SettlementRequestButton(
         }
     }
     if (submitted == null) {
-        Button(onClick = { error = null; menu = true }, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth(),
+        Button(onClick = { error = null; today = LocalDate.now(); submissionDraft = today; menu = true }, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = TrackingOrange, contentColor = Color(0xFF111315))) {
             Text("Подать на расчёт")
         }
@@ -98,7 +100,7 @@ internal fun SettlementRequestButton(
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text(when { paid != null -> "Оплата получена"; act != null -> "Акт получен"; else -> "Подано на расчёт" },
                     color = if (act != null) TrackingGreen else TrackingBlue, fontWeight = FontWeight.Bold)
-                Text("Дата подачи: ${submitted.format(fmt)}", style = MaterialTheme.typography.bodySmall)
+                ReceiptDateRow("Дата подачи: ${submitted.format(fmt)}", enabled && !busy) { openReceipt(SettlementEvent.SUBMIT, true) }
                 HorizontalDivider()
                 if (act == null) {
                     Text("Ожидание акта", style = MaterialTheme.typography.titleMedium)
@@ -128,20 +130,35 @@ internal fun SettlementRequestButton(
         }
     }
     if (!menu && pending == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    if (menu) AlertDialog(onDismissRequest = { if (!busy) menu = false }, title = { Text("Расчёт по вахте") }, text = {
+    if (menu && pending == null) AlertDialog(onDismissRequest = { if (!busy) menu = false }, title = { Text("Расчёт по вахте") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { copyText(); menu = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Скопировать расчёт") }
             Text("Только копирование данных, без начала ожидания.", style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { record(SettlementEvent.SUBMIT) }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+            ReceiptDateRow("Дата подачи: ${submissionDraft.format(fmt)}", !busy && end != null && end <= today) { openReceipt(SettlementEvent.SUBMIT) }
+            Text("Укажите фактическую дату подачи, даже если заявление отправлено раньше.", style = MaterialTheme.typography.bodySmall)
+            if (end == null || end > today) Text("Проверьте дату окончания вахты.", color = MaterialTheme.colorScheme.error)
+            Button(onClick = { record(SettlementEvent.SUBMIT, submissionDraft) }, enabled = !busy && end != null && submissionDraft in end..today, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = TrackingOrange, contentColor = Color(0xFF111315))) { Text("Подать на расчёт") }
             Text("Копирует текст и запускает отсчёт. Отправьте заявление работодателю самостоятельно.", style = MaterialTheme.typography.bodySmall)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }, confirmButton = { TextButton(onClick = { menu = false }, enabled = !busy) { Text("Отмена") } })
     pending?.let { event ->
-        val lower = if (event == SettlementEvent.ACT) submitted else act
-        val upper = if (event == SettlementEvent.ACT && paid != null) minOf(today, paid) else today
-        val existing = if (event == SettlementEvent.ACT) act else paid
+        val lower = when (event) {
+            SettlementEvent.SUBMIT -> end
+            SettlementEvent.ACT -> submitted
+            SettlementEvent.PAID -> act
+        }
+        val upper = when (event) {
+            SettlementEvent.SUBMIT -> minOf(today, act ?: today)
+            SettlementEvent.ACT -> minOf(today, paid ?: today)
+            SettlementEvent.PAID -> today
+        }
+        val existing = when (event) {
+            SettlementEvent.SUBMIT -> submitted ?: submissionDraft
+            SettlementEvent.ACT -> act
+            SettlementEvent.PAID -> paid
+        }
         if (lower != null && lower <= upper) {
             key(shift.id, event, editingReceipt) {
                 SettlementReceiptDateDialog(
@@ -149,7 +166,13 @@ internal fun SettlementRequestButton(
                     initial = (existing ?: today).coerceIn(lower, upper),
                     earliest = lower, latest = upper, busy = busy, error = error,
                     onDismiss = { if (!busy) { pending = null; error = null } },
-                    onSave = { date -> record(event, date, editingReceipt) }
+                    onSave = { date ->
+                        if (event == SettlementEvent.SUBMIT && !editingReceipt) {
+                            submissionDraft = date
+                            pending = null
+                            error = null
+                        } else record(event, date, editingReceipt)
+                    }
                 )
             }
         } else {
@@ -192,7 +215,11 @@ private fun SettlementReceiptDateDialog(
         yearRange = earliest.year..latest.year, selectableDates = allowed
     )
     val selected = state.selectedDateMillis?.let { LocalDate.ofEpochDay(it / ReceiptDayMillis) }
-    val label = if (event == SettlementEvent.ACT) "Дата получения акта" else "Дата получения оплаты"
+    val label = when (event) {
+        SettlementEvent.SUBMIT -> "Дата подачи на расчёт"
+        SettlementEvent.ACT -> "Дата получения акта"
+        SettlementEvent.PAID -> "Дата получения оплаты"
+    }
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
