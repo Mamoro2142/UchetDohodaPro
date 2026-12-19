@@ -1,0 +1,3 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/startup_ring">
+    <target android:name="ring" android:animation="@animator/startup_ring_rotation"/>
+</animated-vector>

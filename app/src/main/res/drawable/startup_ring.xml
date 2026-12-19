@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="84dp" android:height="84dp" android:viewportWidth="84" android:viewportHeight="84">
+    <path android:fillColor="#00000000" android:strokeColor="#45464A" android:strokeWidth="5" android:pathData="M42,7 A35,35 0,1 1,42 77 A35,35 0,1 1,42 7"/>
+    <group android:name="ring" android:pivotX="42" android:pivotY="42">
+        <path android:fillColor="#00000000" android:strokeColor="#80FF8A24" android:strokeWidth="10" android:strokeLineCap="round" android:pathData="M42,7 A35,35 0,1 1,9.1 54"/>
+        <path android:fillColor="#00000000" android:strokeColor="#FFFF8A24" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M42,7 A35,35 0,1 1,9.1 54"/>
+        <path android:fillColor="#00000000" android:strokeColor="#FFFFD16B" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M42,7 A35,35 0,0 1,72.3 24.5"/>
+    </group>
+</vector>
