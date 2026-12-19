@@ -71,4 +71,40 @@ class SettlementProgressTest {
         val sameDay = setSettlementReceiptDate(act, SettlementEvent.PAID, d("2026-12-18"), today)
         assertEquals(0L, settlementBusinessDays(d(sameDay.settlementActDate!!), d(sameDay.settlementPaidDate!!)))
     }
+    @Test fun backdatedSubmissionStartsCounterAtActualDate() {
+        val today = d("2026-12-16")
+        val finished = shift.copy(endDate = "2026-12-09")
+        val submitted = setSettlementSubmissionDate(finished, d("2026-12-10"), today)
+        assertEquals("2026-12-10", submitted.settlementSubmittedDate)
+        assertEquals(4L, settlementBusinessDays(d(submitted.settlementSubmittedDate!!), today))
+        assertEquals(submitted, setSettlementSubmissionDate(submitted, today, today))
+    }
+
+    @Test fun correctSubmissionAfterPaymentWithoutResettingReceipts() {
+        val today = d("2026-12-16")
+        val finished = shift.copy(endDate = "2026-12-09")
+        val submitted = setSettlementSubmissionDate(finished, d("2026-12-11"), today)
+        val act = setSettlementReceiptDate(submitted, SettlementEvent.ACT, d("2026-12-14"), today)
+        val paid = setSettlementReceiptDate(act, SettlementEvent.PAID, d("2026-12-16"), today)
+        val corrected = setSettlementSubmissionDate(paid, d("2026-12-10"), today, true)
+        assertEquals(paid.settlementActDate, corrected.settlementActDate)
+        assertEquals(paid.settlementPaidDate, corrected.settlementPaidDate)
+        assertEquals(2L, settlementBusinessDays(d(corrected.settlementSubmittedDate!!), d(corrected.settlementActDate!!)))
+        assertEquals(4L, settlementBusinessDays(d(corrected.settlementSubmittedDate!!), d(corrected.settlementPaidDate!!)))
+    }
+
+    @Test fun rejectsSubmissionOutsideChronologicalBounds() {
+        val today = d("2026-12-16")
+        val finished = shift.copy(endDate = "2026-12-09")
+        assertTrue(runCatching { setSettlementSubmissionDate(finished, d("2026-12-08"), today) }.isFailure)
+        assertTrue(runCatching { setSettlementSubmissionDate(finished, d("2026-12-17"), today) }.isFailure)
+        assertTrue(runCatching { setSettlementSubmissionDate(finished, today, today, true) }.isFailure)
+        val submitted = setSettlementSubmissionDate(finished, d("2026-12-10"), today)
+        val act = setSettlementReceiptDate(submitted, SettlementEvent.ACT, d("2026-12-14"), today)
+        assertTrue(runCatching { setSettlementSubmissionDate(act, d("2026-12-15"), today, true) }.isFailure)
+        assertTrue(runCatching { setSettlementReceiptDate(act, SettlementEvent.PAID, d("2026-12-13"), today) }.isFailure)
+        val paid = setSettlementReceiptDate(act, SettlementEvent.PAID, d("2026-12-14"), today)
+        assertTrue(runCatching { setSettlementReceiptDate(paid, SettlementEvent.PAID, d("2026-12-13"), today, true) }.isFailure)
+        assertEquals(0L, settlementBusinessDays(d(paid.settlementActDate!!), d(paid.settlementPaidDate!!)))
+    }
 }
