@@ -98,7 +98,7 @@ internal fun SettlementRequestButton(
     } else {
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = TrackingPanel)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text(when { paid != null -> "Оплата получена"; act != null -> "Акт получен"; else -> "Подано на расчёт" },
+                Text(if (paid != null) "Оплата получена" else "Подано на расчёт",
                     color = if (act != null) TrackingGreen else TrackingBlue, fontWeight = FontWeight.Bold)
                 ReceiptDateRow("Дата подачи: ${submitted.format(fmt)}", enabled && !busy) { openReceipt(SettlementEvent.SUBMIT, true) }
                 HorizontalDivider()
