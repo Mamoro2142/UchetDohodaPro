@@ -11,9 +11,10 @@ class MotivationEngineTest {
     private val past = listOf(day(750.0, offset = 1), day(800.0, offset = 2), day(760.0, offset = 3))
     private val current = day(7250.56 / 10.4)
 
-    @Test fun sixtyTemplatesAndEightCategories() {
-        assertEquals(60, motivationTemplates.values.sumOf { it.size })
+    @Test fun ninetyTemplatesAndEightCategories() {
+        assertEquals(90, motivationTemplates.values.sumOf { it.size })
         assertEquals(8, motivationTemplates.size)
+        assertEquals(40, motivationTemplates.getValue(MotivationKind.GOAL).size)
     }
     @Test fun exactExampleAndCurrentTariff() {
         val hint = chooseMotivation(current, past)!!
@@ -46,7 +47,7 @@ class MotivationEngineTest {
     @Test fun templatesRotateWithoutChangingDuringSameDay() {
         val first = chooseMotivation(current, past)
         assertEquals(first, chooseMotivation(current, past))
-        val texts = (0L..9L).map { chooseMotivation(current.copy(date = date.plusDays(it)), past)!!.text }
-        assertEquals(10, texts.distinct().size)
+        val texts = (0L..39L).map { chooseMotivation(current.copy(date = date.plusDays(it)), past)!!.text }
+        assertEquals(40, texts.distinct().size)
     }
 }
