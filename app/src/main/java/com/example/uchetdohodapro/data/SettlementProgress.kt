@@ -50,6 +50,20 @@ internal fun advanceSettlement(shift: ShiftEntity, event: SettlementEvent, date:
     return updated
 }
 
+/** Record or explicitly correct the actual submission date, preserving later milestones. */
+internal fun setSettlementSubmissionDate(
+    shift: ShiftEntity, date: LocalDate, today: LocalDate, editExisting: Boolean = false
+): ShiftEntity {
+    require(!shift.isActive) { "Сначала завершите вахту" }
+    require(date <= today) { "Дата подачи не может быть в будущем" }
+    validateSettlementProgress(shift)
+    if (!editExisting) return advanceSettlement(shift, SettlementEvent.SUBMIT, date)
+    require(shift.settlementSubmittedDate != null) { "Сначала подайте на расчёт" }
+    val updated = shift.copy(settlementSubmittedDate = date.toString())
+    validateSettlementProgress(updated)
+    return updated
+}
+
 /** Record an actual receipt date, or explicitly correct an existing receipt.
  * Ordinary repeat confirmations remain idempotent; corrections preserve other milestones.
  */

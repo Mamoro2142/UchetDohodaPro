@@ -523,6 +523,14 @@ interface WorkDao {
         if (updated != current) check(updateShiftRaw(updated) == 1) { "Вахта уже удалена" }
     }
 
+    /** Actual submission date, checked against the latest persisted milestones. */
+    @Transaction
+    suspend fun saveSettlementSubmissionDate(shiftId: Long, date: LocalDate, editExisting: Boolean) {
+        val current = getShift(shiftId) ?: error("Вахта уже удалена")
+        val updated = setSettlementSubmissionDate(current, date, LocalDate.now(), editExisting)
+        if (updated != current) check(updateShiftRaw(updated) == 1) { "Вахта уже удалена" }
+    }
+
     /** Receipt corrections are explicit, transactional and checked against the latest stored dates. */
     @Transaction
     suspend fun saveSettlementReceiptDate(shiftId: Long, event: SettlementEvent, date: LocalDate, editExisting: Boolean) {
