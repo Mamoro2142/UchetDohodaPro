@@ -139,6 +139,8 @@ private fun PreparedIncomeApp(catalog: GroupCatalog) {
             prepared = step
             withFrameNanos { }
             startup.complete(3 + step)
+            // Allow the overlay to draw the new status before composing another page.
+            withFrameNanos { }
         }
         ready = true
         withFrameNanos { }

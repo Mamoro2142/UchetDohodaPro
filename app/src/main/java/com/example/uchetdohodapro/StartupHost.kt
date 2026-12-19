@@ -46,6 +46,8 @@ internal fun StartupHost(content: @Composable () -> Unit) {
         // Give the lightweight overlay a frame before creating the database/ViewModel.
         withFrameNanos { }
         withFrameNanos { }
+        // Let the first rendered animation frame settle before starting retained pages.
+        withFrameNanos { }
         startContent = true
     }
     // This single overlay remains composed through Room, help index and all nine retained pages.
@@ -76,7 +78,7 @@ private fun WinterStartupScreen(completed: Int, modifier: Modifier = Modifier) {
         val ringSize = if (short) 46.dp else if (compact) 58.dp else 82.dp
         Image(painterResource(R.drawable.startup_winter_landscape), contentDescription = null,
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (compact) 76.dp else 112.dp), contentScale = ContentScale.Crop)
-        WinterEdgeSnow(phase, Modifier.matchParentSize())
+        StartupSnowLayer(phase, Modifier.matchParentSize())
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top) {
             WinterHeader(phase)
@@ -123,5 +125,16 @@ private fun WinterStartupScreen(completed: Int, modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+}
+
+/** Isolate the continuously invalidated snow from progress and page preparation. */
+@Composable
+private fun StartupSnowLayer(phase: State<Float>, modifier: Modifier = Modifier) {
+    Box(modifier.graphicsLayer {
+        // Retain a separate display list; snow invalidation need not redraw the loader content.
+        clip = true
+    }) {
+        WinterEdgeSnow(phase, Modifier.matchParentSize())
     }
 }
