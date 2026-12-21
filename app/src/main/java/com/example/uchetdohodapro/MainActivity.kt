@@ -96,11 +96,13 @@ private const val PAGE_TARIFFS = 3
 private const val PAGE_UPDATES = 4
 private const val PAGE_HELP = 5
 private const val PAGE_LOADING = 6
+private const val PAGE_RECENT_EDIT = 7
 
 @Composable
 private fun PreparedIncomeApp(catalog: GroupCatalog) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var page by rememberSaveable { mutableIntStateOf(PAGE_MAIN) }
+    var recentEditId by rememberSaveable { mutableStateOf<Long?>(null) }
     var shiftDetailsOpen by remember { mutableStateOf(false) }
     val startup = LocalStartup.current
     var prepared by remember { mutableIntStateOf(0) }
@@ -127,6 +129,7 @@ private fun PreparedIncomeApp(catalog: GroupCatalog) {
         if (target == PAGE_DAY) daySeed = Triple(LocalDate.now().toString(), catalog, activeShiftId)
         if (target == PAGE_TARIFFS) tariffSeed = catalog
         page = target
+        if (target != PAGE_RECENT_EDIT) recentEditId = null
     }
     fun selectTab(index: Int) {
         focus.clearFocus(force = true)
@@ -190,7 +193,10 @@ private fun PreparedIncomeApp(catalog: GroupCatalog) {
                         }) {
                     ScreenSlot(selectedTab == 0) {
                         HomeScreen(onAddClick = { navigate(PAGE_DAY) }, onHistoryClick = { navigate(PAGE_HISTORY) },
-                            onHelpClick = { navigate(PAGE_HELP) })
+                            onHelpClick = { navigate(PAGE_HELP) }, onEditRecent = { day ->
+                                recentEditId = day.id
+                                navigate(PAGE_RECENT_EDIT)
+                            })
                     }
                     ScreenSlot(selectedTab == 1) {
                         if (prepared >= 2) ShiftScreen(onDetailsVisibilityChanged = { shiftDetailsOpen = it })
@@ -222,6 +228,20 @@ private fun PreparedIncomeApp(catalog: GroupCatalog) {
         ScreenSlot(visible == PAGE_UPDATES) { if (prepared >= 8) UpdateHistoryScreen(onBack = { navigate(PAGE_MAIN) }) }
         ScreenSlot(visible == PAGE_HELP) { if (prepared >= 9) HelpSheet(onDismiss = { navigate(PAGE_MAIN) }) }
         ScreenSlot(visible == PAGE_LOADING) { }
+        ScreenSlot(visible == PAGE_RECENT_EDIT) {
+            if (page == PAGE_RECENT_EDIT) {
+                val days = LocalIncomeSnapshot.current.days
+                val day = remember(recentEditId) { days.firstOrNull { it.id == recentEditId } }
+                if (day != null) key(day.id) {
+                    RecentDayEditor(day, onClose = { navigate(PAGE_MAIN) })
+                } else {
+                    Column(Modifier.fillMaxSize().background(Background).padding(20.dp)) {
+                        Text("Запись больше не доступна.")
+                        TextButton(onClick = { navigate(PAGE_MAIN) }) { Text("Назад") }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -229,7 +249,8 @@ private fun PreparedIncomeApp(catalog: GroupCatalog) {
 private fun HomeScreen(
     onAddClick: () -> Unit,
     onHistoryClick: () -> Unit,
-    onHelpClick: () -> Unit
+    onHelpClick: () -> Unit,
+    onEditRecent: (WorkDayEntity) -> Unit
 ) {
     val prefs = LocalIncomePreferences.current
     val appearance = checkNotNull(LocalWinterAppearance.current)
@@ -272,7 +293,7 @@ private fun HomeScreen(
                     vertical = 18.dp
                 )
         ) {
-            winterPhase?.let { WinterHeader(it) }
+            WinterPageHeader()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -298,7 +319,7 @@ private fun HomeScreen(
 
             if (prefs.visible(HomeBlock.INCOME)) {
             Card(
-                modifier = Modifier.fillMaxWidth().winterCard(winterPhase),
+                modifier = Modifier.fillMaxWidth().seasonalCard(22.dp),
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = Panel
@@ -552,6 +573,7 @@ private fun HomeScreen(
             } else {
                 recentDays.forEach { day ->
                     Card(
+                        onClick = { onEditRecent(day) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
