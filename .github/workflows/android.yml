@@ -65,6 +65,7 @@ jobs:
 
           gradle --no-daemon --console=plain :app:testDebugUnitTest \
             --tests '*WinterThemeTest' \
+            --tests '*WinterSnowTest' \
             :app:assembleDebug
       - name: Verify restored keystore certificate
         env:
