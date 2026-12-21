@@ -308,6 +308,7 @@ private fun HomeScreen(
                     Text("Твой заработок под контролем", color = SecondaryText, fontSize = 14.sp)
                 }
                 WinterToggle(winterEnabled, togglePhase, onToggle = appearance::toggle)
+                TelegramChannelButton()
                 HelpButton(onClick = onHelpClick)
             }
 
