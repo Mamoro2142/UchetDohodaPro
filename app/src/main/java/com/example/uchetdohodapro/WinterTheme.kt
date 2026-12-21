@@ -103,7 +103,7 @@ internal fun WinterThemeHost(content: @Composable () -> Unit) {
     val context = LocalContext.current.applicationContext
     val appearance = remember(context) { WinterAppearance(context) }
     val reveal = animateFloatAsState(if (appearance.enabled) 1f else 0f,
-        animationSpec = tween(1100, easing = FastOutSlowInEasing), label = "season change")
+        animationSpec = tween(2200, easing = LinearEasing), label = "season change")
     val stillVisible by remember(reveal) { derivedStateOf { reveal.value > 0f } }
     // Keep the clock and decorations alive during the reverse transition.
     val phase = if (appearance.enabled || stillVisible) rememberWinterPhase() else null
@@ -333,46 +333,17 @@ internal fun Modifier.winterCard(phase: State<Float>?, radius: Dp = 22.dp, revea
     if (phase == null) return this
     return drawWithCache {
         val inset = 1.dp.toPx()
-        val left = (radius.toPx() * 0.55f).coerceAtLeast(4.dp.toPx())
-        val right = size.width - left
-        val width = right - left
-        val depth = minOf(9.dp.toPx(), size.height * 0.14f)
-        val edge = minOf(5.dp.toPx(), depth * 0.65f)
-        val snow = Path()
-        if (width > 0f && depth > 0f) {
-            // Rounded, deterministic lobes. Never cover text or extend outside card bounds.
-            val count = (width / 22.dp.toPx()).toInt().coerceIn(3, 26)
-            val step = width / count
-            snow.moveTo(left, edge)
-            snow.quadraticBezierTo(left + step * 0.28f, inset, left + step, inset)
-            for (i in 1 until count - 1) {
-                val x = left + i * step
-                val crest = inset + 0.8.dp.toPx() * (0.5f + 0.5f * sin(i * 2.4f))
-                snow.quadraticBezierTo(x + step * 0.5f, crest * 0.45f, x + step, inset)
-            }
-            snow.quadraticBezierTo(right - step * 0.22f, inset, right, edge)
-            for (i in count - 1 downTo 0) {
-                val x = left + i * step
-                val bulge = depth * (0.64f + 0.36f * (0.5f + 0.5f * sin(i * 2.13f)))
-                val join = if (i == 0) edge else depth * 0.60f
-                snow.quadraticBezierTo(x + step * 0.48f, bulge * 1.35f, x, join)
-            }
-            snow.close()
-        }
-        val shading = Brush.verticalGradient(listOf(Color.White, Color(0xFFE9F2FA), Color(0xFFA0B8CA), Color(0xFF829CAF)),
-            startY = 0f, endY = (depth * 1.10f).coerceAtLeast(1f))
+        val snowCover = winterSnowCover(size.width, size.height, radius.toPx(), density)
         val borderSize = Size((size.width - 2 * inset).coerceAtLeast(0f), (size.height - 2 * inset).coerceAtLeast(0f))
         val corner = CornerRadius((radius.toPx() - inset).coerceAtLeast(0f))
         onDrawWithContent {
             drawContent()
-            val growth = winterStage(reveal?.value ?: 1f, 0.13f, 0.66f)
+            val progress = reveal?.value ?: 1f
+            val growth = winterStage(progress, 0.02f, 0.98f)
             if (growth > 0f && borderSize.width > 0f && borderSize.height > 0f) {
                 drawRoundRect(Warm.copy(alpha = (0.12f + 0.17f * winterPulse(phase.value, 2)) * growth),
                     topLeft = Offset(inset, inset), size = borderSize, cornerRadius = corner, style = Stroke(inset))
-                if (width > 0f && depth > 0f) scale(1f, growth, pivot = Offset(left, 0f)) {
-                    translate(top = 1.4.dp.toPx()) { drawPath(snow, Color.Black.copy(alpha = 0.25f * growth)) }
-                    drawPath(snow, shading, alpha = growth)
-                }
+                drawWinterSnow(snowCover, progress)
             }
         }
     }
