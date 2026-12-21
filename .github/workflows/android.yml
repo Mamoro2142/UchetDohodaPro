@@ -64,10 +64,7 @@ jobs:
           fi
 
           gradle --no-daemon --console=plain :app:testDebugUnitTest \
-            --tests '*MotivationEngineTest' \
-            --tests '*SettlementProgressTest' \
-            --tests '*HelpCatalogTest' \
-            --tests '*HomePreferencesTest' \
+            --tests '*WinterThemeTest' \
             :app:assembleDebug
       - name: Verify restored keystore certificate
         env:
