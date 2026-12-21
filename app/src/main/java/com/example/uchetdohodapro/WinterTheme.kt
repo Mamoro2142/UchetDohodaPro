@@ -329,7 +329,7 @@ internal fun WinterEdgeSnow(phase: State<Float>, modifier: Modifier = Modifier) 
 }
 
 /** Rounded snow drifts, cached by card size; only reveal and subtle glow are animated. */
-internal fun Modifier.winterCard(phase: State<Float>?, radius: Dp = 22.dp, reveal: State<Float>? = null): Modifier {
+private fun Modifier.winterCard(phase: State<Float>?, radius: Dp, reveal: State<Float>?): Modifier {
     if (phase == null) return this
     return drawWithCache {
         val inset = 1.dp.toPx()

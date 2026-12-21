@@ -94,7 +94,7 @@ fun ShiftProgressCard(shift: ShiftEntity, days: List<WorkDayEntity>, winterPhase
     val count = model.workCount
     val fraction = (count.toDouble() / plan).coerceIn(0.0, 1.0).toFloat()
     var edit by remember(shift.id) { mutableStateOf(false) }
-    Card(modifier = Modifier.fillMaxWidth().winterCard(winterPhase), shape = RoundedCornerShape(22.dp),
+    Card(modifier = Modifier.fillMaxWidth().seasonalCard(22.dp), shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1C2023))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
