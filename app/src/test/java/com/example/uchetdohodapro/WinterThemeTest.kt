@@ -72,4 +72,22 @@ class WinterThemeTest {
             for (i in 0..100) assertTrue(winterPulse(i / 100f, cycles, offset) in 0f..1f)
         }
     }
+    @Test fun revealStagesAreBoundedMonotonicAndReversible() {
+        val stages = listOf(0f to 0.30f, 0.13f to 0.66f, 0.25f to 0.72f, 0.40f to 0.78f) +
+            (0..7).map { (0.63f + it * 0.024f) to (0.80f + it * 0.024f) }
+        for ((start, end) in stages) {
+            assertEquals(0f, winterStage(0f, start, end), 0.00001f)
+            assertEquals(1f, winterStage(1f, start, end), 0.00001f)
+            var previous = 0f
+            for (i in 0..1000) {
+                val value = winterStage(i / 1000f, start, end)
+                assertTrue(value in 0f..1f)
+                assertTrue(value >= previous)
+                previous = value
+            }
+        }
+        assertTrue(winterStage(0.10f, 0f, 0.30f) > 0f)
+        assertEquals(0f, winterStage(0.10f, 0.13f, 0.66f), 0.00001f)
+        assertEquals(0f, winterStage(0.55f, 0.63f, 0.80f), 0.00001f)
+    }
 }
