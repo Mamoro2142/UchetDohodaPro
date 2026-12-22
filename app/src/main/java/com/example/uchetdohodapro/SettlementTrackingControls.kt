@@ -1,15 +1,19 @@
 package com.example.uchetdohodapro
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.uchetdohodapro.data.*
@@ -24,14 +28,27 @@ private val TrackingGreen = Color(0xFF43D17D)
 private val TrackingBlue = Color(0xFF66B7EF)
 private val TrackingPanel = Color(0xFF1C2023)
 
-private fun workingDaysLabel(days: Long): String {
-    val unit = when {
-        days % 100 in 11L..14L -> "рабочих дней"
-        days % 10 == 1L -> "рабочий день"
-        days % 10 in 2L..4L -> "рабочих дня"
-        else -> "рабочих дней"
+/** One shared mode per shift card; tapping any duration changes all displayed durations. */
+@Composable
+private fun SettlementDurationRow(
+    label: String,
+    color: Color,
+    style: TextStyle,
+    weight: FontWeight,
+    onToggle: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(
+            role = Role.Button,
+            onClickLabel = "Переключить календарные и рабочие дни",
+            onClick = onToggle
+        ).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(label, modifier = Modifier.weight(1f), color = color, style = style, fontWeight = weight)
+        Text("⇄", color = color, style = MaterialTheme.typography.titleMedium)
     }
-    return "$days $unit"
 }
 
 @Composable
@@ -50,6 +67,10 @@ internal fun SettlementRequestButton(
     var busy by remember(shift.id) { mutableStateOf(false) }
     var error by remember(shift.id) { mutableStateOf<String?>(null) }
     var today by remember(shift.id) { mutableStateOf(LocalDate.now()) }
+    // Calendar days are the default. Keep the choice only in the UI state, not in Room.
+    var businessDays by rememberSaveable(shift.id) { mutableStateOf(false) }
+    val dayMode = if (businessDays) SettlementDayMode.BUSINESS else SettlementDayMode.CALENDAR
+    val toggleDayMode: () -> Unit = { businessDays = !businessDays }
     val end = shift.endDate?.let(::parseStoredDate)
     val submitted = shift.settlementSubmittedDate?.let(LocalDate::parse)
     val act = shift.settlementActDate?.let(LocalDate::parse)
@@ -104,27 +125,32 @@ internal fun SettlementRequestButton(
                 HorizontalDivider()
                 if (act == null) {
                     Text("Ожидание акта", style = MaterialTheme.typography.titleMedium)
-                    Text(workingDaysLabel(settlementBusinessDays(submitted, today)), color = TrackingOrange, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    SettlementDurationRow(dayMode.durationLabel(submitted, today), TrackingOrange, MaterialTheme.typography.headlineSmall, FontWeight.Bold, toggleDayMode)
                     Button(onClick = { openReceipt(SettlementEvent.ACT) }, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = TrackingOrange, contentColor = Color(0xFF111315))) { Text("Пришёл акт") }
                 } else {
-                    Text("Акт получен через ${workingDaysLabel(settlementBusinessDays(submitted, act))}", color = TrackingGreen, fontWeight = FontWeight.Medium)
+                    SettlementDurationRow("Акт получен через ${dayMode.durationLabel(submitted, act)}", TrackingGreen, MaterialTheme.typography.bodyLarge, FontWeight.Medium, toggleDayMode)
                     ReceiptDateRow("Дата акта: ${act.format(fmt)}", enabled && !busy) { openReceipt(SettlementEvent.ACT, true) }
                     HorizontalDivider()
                     if (paid == null) {
                         Text("Ожидание оплаты", style = MaterialTheme.typography.titleMedium)
-                        Text(workingDaysLabel(settlementBusinessDays(act, today)), color = TrackingOrange, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        SettlementDurationRow(dayMode.durationLabel(act, today), TrackingOrange, MaterialTheme.typography.headlineSmall, FontWeight.Bold, toggleDayMode)
                         Button(onClick = { openReceipt(SettlementEvent.PAID) }, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = TrackingOrange, contentColor = Color(0xFF111315))) { Text("Пришла оплата") }
                     } else {
-                        Text("Оплата получена через ${workingDaysLabel(settlementBusinessDays(act, paid))}", color = TrackingGreen, fontWeight = FontWeight.Medium)
+                        SettlementDurationRow("Оплата получена через ${dayMode.durationLabel(act, paid)}", TrackingGreen, MaterialTheme.typography.bodyLarge, FontWeight.Medium, toggleDayMode)
                         ReceiptDateRow("Дата оплаты: ${paid.format(fmt)}", enabled && !busy) { openReceipt(SettlementEvent.PAID, true) }
                         HorizontalDivider()
                         Text("Общий срок ожидания", style = MaterialTheme.typography.bodyMedium)
-                        Text(workingDaysLabel(settlementBusinessDays(submitted, paid)), color = TrackingGreen, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        SettlementDurationRow(dayMode.durationLabel(submitted, paid), TrackingGreen, MaterialTheme.typography.titleLarge, FontWeight.Bold, toggleDayMode)
                     }
                 }
-                Text("Считаются понедельник–пятница, без дня начала отсчёта.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (businessDays) "Пн–Пт, без дня начала. Нажмите на срок для показа календарных дней."
+                    else "Все дни, без дня начала. Нажмите на срок для показа рабочих дней.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedButton(onClick = { copyText() }, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth()) { Text("Скопировать расчёт") }
             }
         }
