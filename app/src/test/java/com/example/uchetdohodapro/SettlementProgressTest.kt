@@ -107,4 +107,42 @@ class SettlementProgressTest {
         assertTrue(runCatching { setSettlementReceiptDate(paid, SettlementEvent.PAID, d("2026-12-13"), today, true) }.isFailure)
         assertEquals(0L, settlementBusinessDays(d(paid.settlementActDate!!), d(paid.settlementPaidDate!!)))
     }
+    @Test fun calendarAndBusinessModesCountActualDates() {
+        val start = d("2026-12-10")
+        val end = d("2026-12-16")
+        assertEquals(6L, SettlementDayMode.CALENDAR.daysBetween(start, end))
+        assertEquals(4L, SettlementDayMode.BUSINESS.daysBetween(start, end))
+        val friday = d("2026-12-11")
+        val sunday = d("2026-12-13")
+        assertEquals(2L, SettlementDayMode.CALENDAR.daysBetween(friday, sunday))
+        assertEquals(0L, SettlementDayMode.BUSINESS.daysBetween(friday, sunday))
+        for (mode in SettlementDayMode.values()) {
+            assertEquals(0L, mode.daysBetween(start, start))
+            assertEquals(0L, mode.daysBetween(end, start))
+        }
+        assertEquals(2L, SettlementDayMode.CALENDAR.daysBetween(d("2028-02-28"), d("2028-03-01")))
+    }
+
+    @Test fun bothModesPreservePaidMilestonesAndAddUp() {
+        val submission = d("2026-12-11")
+        val act = d("2026-12-14")
+        val payment = d("2026-12-16")
+        val closed = advanceSettlement(advanceSettlement(advanceSettlement(shift, SettlementEvent.SUBMIT, submission), SettlementEvent.ACT, act), SettlementEvent.PAID, payment)
+        for (mode in SettlementDayMode.values()) {
+            assertEquals(mode.daysBetween(submission, payment), mode.daysBetween(submission, act) + mode.daysBetween(act, payment))
+            assertEquals(if (mode == SettlementDayMode.CALENDAR) 5L else 3L, mode.daysBetween(submission, payment))
+        }
+        assertEquals(submission.toString(), closed.settlementSubmittedDate)
+        assertEquals(act.toString(), closed.settlementActDate)
+        assertEquals(payment.toString(), closed.settlementPaidDate)
+    }
+
+    @Test fun dayModeLabelsUseCorrectRussianInflections() {
+        val values = listOf(0L, 1L, 2L, 5L, 11L, 14L, 21L, 22L, 111L)
+        val calendar = listOf("0 календарных дней", "1 календарный день", "2 календарных дня", "5 календарных дней", "11 календарных дней", "14 календарных дней", "21 календарный день", "22 календарных дня", "111 календарных дней")
+        val business = listOf("0 рабочих дней", "1 рабочий день", "2 рабочих дня", "5 рабочих дней", "11 рабочих дней", "14 рабочих дней", "21 рабочий день", "22 рабочих дня", "111 рабочих дней")
+        assertEquals(calendar, values.map(SettlementDayMode.CALENDAR::label))
+        assertEquals(business, values.map(SettlementDayMode.BUSINESS::label))
+        assertEquals("6 календарных дней", SettlementDayMode.CALENDAR.durationLabel(d("2026-12-10"), d("2026-12-16")))
+    }
 }
