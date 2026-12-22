@@ -16,6 +16,32 @@ internal fun settlementBusinessDays(start: LocalDate, end: LocalDate): Long {
     }
 }
 
+/** Display-only counting mode. Both exclude the initial date and include the end date. */
+internal enum class SettlementDayMode {
+    CALENDAR, BUSINESS;
+
+    fun daysBetween(start: LocalDate, end: LocalDate): Long = when (this) {
+        CALENDAR -> ChronoUnit.DAYS.between(start, end).coerceAtLeast(0L)
+        BUSINESS -> settlementBusinessDays(start, end)
+    }
+
+    fun label(days: Long): String {
+        val form = when {
+            days % 100 in 11L..14L -> 2
+            days % 10 == 1L -> 0
+            days % 10 in 2L..4L -> 1
+            else -> 2
+        }
+        val unit = when (this) {
+            CALENDAR -> listOf("календарный день", "календарных дня", "календарных дней")[form]
+            BUSINESS -> listOf("рабочий день", "рабочих дня", "рабочих дней")[form]
+        }
+        return "$days $unit"
+    }
+
+    fun durationLabel(start: LocalDate, end: LocalDate): String = label(daysBetween(start, end))
+}
+
 internal fun validateSettlementProgress(shift: ShiftEntity) {
     fun parse(value: String?): LocalDate? = value?.let { LocalDate.parse(it) }
     val submitted = parse(shift.settlementSubmittedDate)
