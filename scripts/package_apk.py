@@ -39,7 +39,7 @@ metadata = {
     "workflow": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
     "apk": name, "sha256": checksum, "certificateSha256": digest,
     "unitTests": unit_tests,
-    "checks": ["winter theme preferences", "winter transition stages", "snow melt bitmap rendering", "settlement calendar/business days", "APK signature"],
+    "checks": ["settlement deduction report", "deduction CRUD and backup round trip", "shift close/reopen data preservation", "shift reopening eligibility", "legacy advance/fine operations", "APK signature"],
     "signingCertificateMatchesBaseline": "1.0.9",
     "emulatorTestsRun": False, "lintRun": False,
 }
