@@ -206,7 +206,7 @@ interface WorkDao {
 
     @Transaction
     suspend fun saveMoneyOperation(operation: MoneyOperationEntity) {
-        require(operation.type == ADVANCE || operation.type == FINE) { "Неизвестная операция" }
+        require(validMoneyOperationType(operation.type)) { "Неизвестная операция" }
         require(operation.amountMinor > 0) { "Сумма должна быть больше нуля" }
         require(validOperationDate(operation.date)) { "Неверная дата" }
         val previous = if (operation.id == 0L) null else getMoneyOperation(operation.id)
@@ -515,6 +515,24 @@ interface WorkDao {
         check(updateShiftRaw(updated) == 1) { "Вахта уже удалена" }
     }
     
+    /** Confirmed close uses fresh data inside the transaction, not a stale UI snapshot. */
+    @Transaction
+    suspend fun closeShift(shiftId: Long, endDate: String, editedStartDate: String? = null) {
+        val current = getShift(shiftId) ?: error("Вахта уже удалена")
+        require(current.isActive) { "Вахта уже завершена" }
+        updateShift(current.copy(startDate = editedStartDate ?: current.startDate,
+            endDate = endDate, isActive = false))
+    }
+
+    /** Undo an accidental close without changing linked days, operations or pause history. */
+    @Transaction
+    suspend fun reopenShift(shiftId: Long) {
+        val current = getShift(shiftId) ?: error("Вахта уже удалена")
+        val restored = reopenedShift(current, backupShifts())
+        validateShiftDates(restored)
+        check(updateShiftRaw(restored) == 1) { "Вахта уже удалена" }
+    }
+
     /** Transactional stage transition: repeated or out-of-order presses cannot reset the dates. */
     @Transaction
     suspend fun recordSettlementEvent(shiftId: Long, event: SettlementEvent, date: LocalDate) {

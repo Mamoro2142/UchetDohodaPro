@@ -179,7 +179,7 @@ object BackupFormat {
         val ids = snapshot.shifts.map { it.id }.toSet()
         require(snapshot.operations.all { it.id > 0 } && snapshot.operations.map { it.id }.distinct().size == snapshot.operations.size) { "Повторные ID операций" }
         require(snapshot.operations.all { (it.shiftId == null || it.shiftId in ids) &&
-            (it.type == ADVANCE || it.type == FINE) && it.amountMinor > 0 && validOperationDate(it.date) && it.comment.length <= 4000
+            validMoneyOperationType(it.type) && it.amountMinor > 0 && validOperationDate(it.date) && it.comment.length <= 4000
         }) { "Некорректная финансовая операция" }
         require(snapshot.days.all { it.shiftId == null || it.shiftId in ids }) { "Рабочий день ссылается на отсутствующую вахту" }
         require(snapshot.days.all { parseDate(it.date) != null } && snapshot.shifts.all {
