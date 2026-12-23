@@ -335,6 +335,74 @@ class BackupTest {
         } finally { db.close() }
     }
 
+    @Test fun closeAndReopenPreserveDaysOperationsPlanAndClosedPause() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), WorkDatabase::class.java).build()
+        try {
+            val dao = db.workDao()
+            val start = java.time.LocalDate.now().minusDays(12)
+            val id = dao.insertShift(ShiftEntity(startDate = start.toString(), isActive = true, plannedWorkDays = 15))
+            dao.insertWorkDay(WorkDayEntity(date = start.plusDays(1).toString(), picks = 4.0, picksRate = 2.5, shiftId = id))
+            dao.saveMoneyOperation(MoneyOperationEntity(shiftId = id, date = start.plusDays(1).toString(),
+                type = DeductionCategory.VEST.type, amountMinor = 12500))
+            dao.togglePause(id, start.plusDays(2))
+            dao.updateShift(dao.getShift(id)!!.copy(plannedWorkDays = 17))
+            val days = dao.backupDays()
+            val operations = dao.backupMoneyOperations()
+            val end = start.plusDays(9)
+            dao.closeShift(id, end.toString())
+            assertFalse(dao.getShift(id)!!.isActive)
+            val pauses = dao.backupPauses()
+            assertEquals(end.plusDays(1).toString(), pauses.single().resumeDate)
+            dao.reopenShift(id)
+            val reopened = dao.getShift(id)!!
+            assertTrue(reopened.isActive)
+            assertNull(reopened.endDate)
+            assertEquals(start.toString(), reopened.startDate)
+            assertEquals(17, reopened.plannedWorkDays)
+            assertEquals(days, dao.backupDays())
+            assertEquals(operations, dao.backupMoneyOperations())
+            assertEquals(pauses, dao.backupPauses())
+            assertTrue(runCatching { dao.reopenShift(id) }.isFailure)
+            dao.closeShift(id, end.toString())
+            dao.recordSettlementEvent(id, SettlementEvent.SUBMIT, end)
+            assertTrue(runCatching { dao.reopenShift(id) }.isFailure)
+        } finally { db.close() }
+    }
+
+    @Test fun deductionsKeepCategoriesAndDoNotChangeDayIncome() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), WorkDatabase::class.java).build()
+        try {
+            val repository = BackupRepository(db)
+            repository.restore(snapshot)
+            val dao = db.workDao()
+            val originalDay = dao.backupDays().single()
+            DeductionCategory.entries.forEach { category ->
+                dao.saveMoneyOperation(MoneyOperationEntity(shiftId = 9, date = "2026-10-24",
+                    type = category.type, amountMinor = 10025, comment = category.title))
+            }
+            dao.saveMoneyOperation(MoneyOperationEntity(shiftId = 9, date = "2026-10-24", type = ADVANCE, amountMinor = 1000))
+            dao.saveMoneyOperation(MoneyOperationEntity(shiftId = 9, date = "2026-10-24", type = FINE, amountMinor = 250))
+            val operations = dao.backupMoneyOperations()
+            assertEquals(601.50, deductionTotal(operations), 0.0)
+            assertEquals(10.0, financeTotal(operations, ADVANCE), 0.0)
+            assertEquals(2.5, financeTotal(operations, FINE), 0.0)
+            val copy = BackupFormat.decode(repository.export())
+            assertEquals(operations, copy.operations)
+            repository.restore(copy)
+            assertEquals(operations, dao.backupMoneyOperations())
+            val vest = operations.first { it.type == DeductionCategory.VEST.type }
+            dao.saveMoneyOperation(vest.copy(type = DeductionCategory.OTHER.type, amountMinor = 20050, comment = "Другая покупка"))
+            assertEquals(701.75, deductionTotal(dao.backupMoneyOperations()), 0.0)
+            dao.deleteMoneyOperation(vest.id)
+            assertEquals(501.25, deductionTotal(dao.backupMoneyOperations()), 0.0)
+            assertTrue(runCatching { dao.saveMoneyOperation(vest.copy(id = 0, type = "deduction_unknown")) }.isFailure)
+            assertTrue(runCatching { dao.saveMoneyOperation(vest.copy(id = 0, amountMinor = 0)) }.isFailure)
+            assertTrue(runCatching { dao.saveMoneyOperation(vest.copy(id = 0, shiftId = 9999)) }.isFailure)
+            assertEquals(originalDay, dao.backupDays().single())
+            assertTrue(runCatching { BackupFormat.validate(copy.copy(operations = listOf(vest.copy(type = "deduction_unknown")))) }.isFailure)
+        } finally { db.close() }
+    }
+
     @Test fun operationOrphanedByShiftDeletionRemainsEditableWithoutAutomaticRebinding() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), WorkDatabase::class.java).build()
         try {

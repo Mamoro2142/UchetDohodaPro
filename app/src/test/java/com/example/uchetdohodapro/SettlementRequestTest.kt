@@ -62,4 +62,37 @@ class SettlementRequestTest {
         val ended = opened.copy(isActive = false, endDate = "2026-12-14")
         assertTrue(settlementRequestText(ended, days, emptyList(), 0.0, today = today.plusDays(3)).contains("Количество выходных: 2\n"))
     }
+    private fun deduction(id: Long, category: DeductionCategory, name: String = "", shiftId: Long? = 1L) =
+        MoneyOperationEntity(id, shiftId, "2026-11-18", category.type, 12345, name)
+
+    @Test fun deductionReportListsOnlySelectedShiftAndNeverAmounts() {
+        val operations = listOf(
+            deduction(1, DeductionCategory.VEST), deduction(2, DeductionCategory.VEST),
+            deduction(3, DeductionCategory.SHOES), deduction(4, DeductionCategory.TRANSFER, shiftId = 2L),
+            deduction(5, DeductionCategory.HOUSING, shiftId = null),
+            MoneyOperationEntity(6, 1, "2026-11-18", ADVANCE, 99999),
+            MoneyOperationEntity(7, 1, "2026-11-18", FINE, 99999)
+        )
+        val text = settlementRequestText(closed, emptyList(), emptyList(), 0.0, today = testToday, operations = operations)
+        assertTrue(text.contains("Доп. вычеты:\nЖилетка - да, два раза\nОбувь - да\nИНН:"))
+        assertFalse(text.contains("123,45"))
+        assertFalse(text.contains("Трансфер"))
+        assertFalse(text.contains("Проживание"))
+        assertFalse(text.contains("Права"))
+        val empty = settlementRequestText(closed, emptyList(), emptyList(), 0.0, today = testToday)
+        assertEquals(empty, settlementRequestText(closed, emptyList(), emptyList(), 0.0, today = testToday, operations = operations.drop(3)))
+    }
+
+    @Test fun customDeductionNamesAndRepeatedOperations() {
+        val ops = listOf(deduction(1, DeductionCategory.OTHER, "Перчатки"),
+            deduction(2, DeductionCategory.OTHER, " перчатки "),
+            deduction(3, DeductionCategory.OTHER, "Медосмотр"),
+            deduction(4, DeductionCategory.OTHER),
+            deduction(5, DeductionCategory.OTHER, "Справка\n  новая"))
+        assertEquals(listOf("Перчатки - да, два раза", "Медосмотр - да", "Прочее - да", "Справка новая - да"), settlementDeductionLines(1, ops))
+        assertEquals("Доп. вычет · Перчатки", moneyOperationTitle(ops.first()))
+        assertEquals(listOf("Медосмотр - да", "Прочее - да", "Справка новая - да"), settlementDeductionLines(1, ops.drop(2)))
+        assertEquals(listOf("Жилетка - да, 22 раза"), settlementDeductionLines(1, (1L..22L).map { deduction(it, DeductionCategory.VEST) }))
+        assertEquals(listOf("Жилетка - да, 12 раз"), settlementDeductionLines(1, (1L..12L).map { deduction(it, DeductionCategory.VEST) }))
+    }
 }
