@@ -44,6 +44,7 @@ fun StatisticsScreen() {
     val operations = data.operations
     val advances = financeTotal(operations, ADVANCE)
     val fines = financeTotal(operations, FINE)
+    val deductions = deductionTotal(operations)
 
     val totalIncome = days.sumOf {
         it.calculateIncome()
@@ -120,7 +121,8 @@ fun StatisticsScreen() {
                 AnimatedMoney(statsMoney(totalIncome), color = StatsGreen, fontSize = 32.sp, counter = "statistics")
                 Text("Авансы: ${statsMoney(advances)}")
                 Text("Штрафы: ${statsMoney(fines)}")
-                Text("Остаток к получению: ${statsMoney(totalIncome - advances - fines)}")
+                Text("Доп. вычеты: ${statsMoney(deductions)}")
+                Text("Остаток к получению: ${statsMoney(totalIncome - advances - fines - deductions)}")
             }
         }
 
@@ -259,8 +261,10 @@ fun StatisticsScreen() {
                         val monthlyOperations = operations.filter { it.date.startsWith(month) }
                         val monthAdvances = financeTotal(monthlyOperations, ADVANCE)
                         val monthFines = financeTotal(monthlyOperations, FINE)
+                        val monthDeductions = deductionTotal(monthlyOperations)
                         Text("Авансы: ${statsMoney(monthAdvances)} · Штрафы: ${statsMoney(monthFines)}", color = StatsSecondary)
-                        Text("Остаток: ${statsMoney(income - monthAdvances - monthFines)}", color = StatsText)
+                        if (monthDeductions > 0) Text("Доп. вычеты: ${statsMoney(monthDeductions)}", color = StatsSecondary)
+                        Text("Остаток: ${statsMoney(income - monthAdvances - monthFines - monthDeductions)}", color = StatsText)
                         Spacer(Modifier.height(12.dp))
 
                         androidx.compose.foundation.layout.Box(

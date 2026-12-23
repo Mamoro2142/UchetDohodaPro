@@ -19,7 +19,10 @@ import com.example.uchetdohodapro.data.WorkDatabase
 import com.example.uchetdohodapro.data.financeTotal
 import com.example.uchetdohodapro.data.ADVANCE
 import com.example.uchetdohodapro.data.FINE
+import com.example.uchetdohodapro.data.deductionTotal
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import com.example.uchetdohodapro.data.shiftReopenError
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
@@ -85,6 +88,9 @@ fun ShiftScreen(
     fun shiftNumber(shiftId: Long): String = shiftNumbers[shiftId]?.toString() ?: "—"
 
     var creatingShift by remember { mutableStateOf(false) }
+    var closingShift by remember { mutableStateOf<ShiftEntity?>(null) }
+    var reopeningShift by remember { mutableStateOf<ShiftEntity?>(null) }
+    var closeFromDateEditor by remember { mutableStateOf(false) }
     var editingShift by remember {
         mutableStateOf<ShiftEntity?>(null)
     }
@@ -208,27 +214,9 @@ fun ShiftScreen(
 
                         Button(
                             onClick = {
-                                if (!busy) {
-                                    busy = true
-                                    operationError = null
-
-                                    scope.launch {
-                                        try {
-                                            dao.updateShift(
-                                                activeShift.copy(
-                                                    endDate = today(),
-                                                    isActive = false
-                                                )
-                                            )
-                                            runCatching { AutoBackup.afterShift(context) }
-                                        } catch (e: Exception) {
-                                            operationError =
-                                                e.message ?: "Не удалось завершить вахту."
-                                        } finally {
-                                            busy = false
-                                        }
-                                    }
-                                }
+                                operationError = null
+                                closeFromDateEditor = false
+                                closingShift = activeShift.copy(endDate = today(), isActive = false)
                             },
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
@@ -305,8 +293,10 @@ fun ShiftScreen(
                         val shiftOperations = operations.filter { it.shiftId == shift.id }
                         val advances = financeTotal(shiftOperations, ADVANCE)
                         val fines = financeTotal(shiftOperations, FINE)
+                        val deductions = deductionTotal(shiftOperations)
                         Text("Авансы: ${money(advances)} · Штрафы: ${money(fines)}")
-                        Text("Остаток к получению: ${money(shiftIncome(shift.id) - advances - fines)}")
+                        if (deductions > 0) Text("Доп. вычеты: ${money(deductions)}")
+                        Text("Остаток к получению: ${money(shiftIncome(shift.id) - advances - fines - deductions)}")
 
                         Button(
                             onClick = {
@@ -345,6 +335,12 @@ fun ShiftScreen(
                         }
 
                         if (!shift.isActive) {
+                            if (shift.id == latestClosedId) {
+                                ReopenShiftButton(shift, shifts, !busy) {
+                                    operationError = null
+                                    reopeningShift = shift
+                                }
+                            }
                             SettlementRequestButton(
                                 shift = shift,
                                 days = workDays,
@@ -423,11 +419,79 @@ fun ShiftScreen(
     ScreenSlot(detailOpen) {
         preparedDetail?.let { detail -> key(detail.id) {
             ShiftDetailsScreen(shift = detail, shiftNumber = shiftNumbers.getValue(detail.id),
-                onBack = { selectedShift = null })
+                onBack = { selectedShift = null },
+                onReopen = if (!detail.isActive && detail.id == latestClosedId) {
+                    { operationError = null; reopeningShift = detail }
+                } else null)
         } }
     }
     }
     
+    closingShift?.let { shift ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) closingShift = null },
+            title = { Text("Завершить вахту?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Дата окончания: ${shift.endDate}")
+                    Text("Отработано смен: ${shiftDaysCount(shift.id)}")
+                    Text("Заработано: ${money(shiftIncome(shift.id))}", color = Color(0xFF43D17D))
+                    Text("Вахта будет перенесена в историю. Все записи сохранятся.")
+                    if (pauses.any { it.shiftId == shift.id && it.resumeDate == null }) {
+                        Text("Открытая пауза завершится вместе с вахтой.")
+                    }
+                    operationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    operationError = null
+                    scope.launch {
+                        try {
+                            dao.closeShift(shift.id, requireNotNull(shift.endDate),
+                                if (closeFromDateEditor) shift.startDate else null)
+                            closingShift = null
+                            editingShift = null
+                            runCatching { AutoBackup.afterShift(context) }
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { operationError = e.message ?: "Не удалось завершить вахту" }
+                        finally { busy = false }
+                    }
+                }) { Text("Завершить") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { closingShift = null }) { Text("Отмена") } }
+        )
+    }
+    reopeningShift?.let { shift ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) reopeningShift = null },
+            title = { Text("Продолжить вахту №${shiftNumber(shift.id)}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Дата окончания будет удалена. Вахта снова станет активной. Рабочие дни, тарифы, авансы, штрафы и план смен сохранятся.")
+                    operationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    operationError = null
+                    scope.launch {
+                        try {
+                            dao.reopenShift(shift.id)
+                            reopeningShift = null
+                            selectedShift = null
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { operationError = e.message ?: "Не удалось продолжить вахту" }
+                        finally { busy = false }
+                    }
+                }) { Text("Продолжить", color = Color(0xFF43D17D)) }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { reopeningShift = null }) { Text("Отмена") } }
+        )
+    }
+
     if (creatingShift) {
         ShiftPlanDialog(title = "Начать вахту", initial = null, onDismiss = { creatingShift = false },
             onSave = { plan ->
@@ -527,7 +591,7 @@ fun ShiftScreen(
         )
     }
 
-    if (editingShift != null) {
+    if (editingShift != null && closingShift == null) {
         AlertDialog(
             onDismissRequest = {
                 if (!busy) {
@@ -568,6 +632,10 @@ fun ShiftScreen(
                         enabled = !busy
                     )
 
+                    if (!busy) {
+                        Text("Финансовые операции (сохраняются отдельно)", style = MaterialTheme.typography.labelMedium)
+                        MoneyOperationsPanel(shiftId = editingShift!!.id, quickActions = true)
+                    }
                     if (errorMessage != null) {
                         Text(
                             text = errorMessage!!,
@@ -629,6 +697,13 @@ fun ShiftScreen(
                                     "Уже существует другая активная вахта"
                             }
 
+                            shift.isActive && end != null -> {
+                                errorMessage = null
+                                operationError = null
+                                closeFromDateEditor = true
+                                closingShift = shift.copy(startDate = startDate, endDate = endDate, isActive = false)
+                            }
+
                             else -> {
                                 busy = true
                                 errorMessage = null
@@ -683,5 +758,18 @@ fun ShiftScreen(
                 }
             }
         )
+    }
+}
+
+
+@Composable
+internal fun ReopenShiftButton(shift: ShiftEntity, shifts: List<ShiftEntity>, enabled: Boolean, onClick: () -> Unit) {
+    val reason = shiftReopenError(shift, shifts)
+    // Submitted shifts are deliberately not offered a destructive undo.
+    if (reason == null) {
+        OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF43D17D))) {
+            Text("Продолжить вахту")
+        }
     }
 }

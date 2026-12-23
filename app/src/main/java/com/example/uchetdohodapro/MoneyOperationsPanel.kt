@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
@@ -43,30 +44,30 @@ fun MoneyOperationsPanel(shiftId: Long? = null, quickActions: Boolean = false) {
     var error by remember { mutableStateOf("") }
     fun money(value: Double) = formatRubles(value)
 
-    if (quickActions) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = !busy && !showForm, modifier = Modifier.weight(1f), onClick = {
-                initialType = ADVANCE; editing = null; error = ""; showForm = true
-            }) { Text("+ Аванс", color = androidx.compose.ui.graphics.Color(0xFFFF8A24)) }
-            OutlinedButton(enabled = !busy && !showForm, modifier = Modifier.weight(1f), onClick = {
-                initialType = FINE; editing = null; error = ""; showForm = true
-            }) { Text("+ Штраф", color = MaterialTheme.colorScheme.error) }
-        }
-    } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Авансы и штрафы", style = MaterialTheme.typography.titleMedium)
+    if (!quickActions) {
+        Text("Авансы, доп. вычеты и штрафы", style = MaterialTheme.typography.titleMedium)
         Text("Авансы: ${money(financeTotal(operations, ADVANCE))}")
+        Text("Доп. вычеты: ${money(deductionTotal(operations))}")
         Text("Штрафы: ${money(financeTotal(operations, FINE))}")
-        Button(enabled = !busy && !showForm, modifier = Modifier.fillMaxWidth(), onClick = {
-            initialType = ADVANCE; editing = null; error = ""; showForm = true
-        }) { Text("Добавить аванс или штраф") }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(ADVANCE to "+ Аванс", DeductionCategory.VEST.type to "+ Доп. вычет", FINE to "+ Штраф").forEach { (kind, label) ->
+            OutlinedButton(enabled = !busy && !showForm, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp), onClick = {
+                    initialType = kind; editing = null; error = ""; showForm = true
+                }) { Text(label, color = operationAccent(kind), fontSize = 11.sp,
+                    maxLines = 2, textAlign = TextAlign.Center) }
+        }
+    }
+    if (!quickActions) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (operations.isEmpty()) Text("Финансовых операций пока нет", style = MaterialTheme.typography.bodySmall)
         operations.forEach { operation ->
             Card(Modifier.fillMaxWidth().seasonalCard()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${operation.date} · ${if (operation.type == ADVANCE) "Аванс" else "Штраф"} · ${money(operation.amountMinor / 100.0)}")
+                    Text("${operation.date} · ${moneyOperationTitle(operation)} · ${money(operation.amountMinor / 100.0)}")
                     Text(operation.shiftId?.let { numbers[it]?.let { n -> "Вахта №$n" } } ?: "Без привязки к вахте", style = MaterialTheme.typography.bodySmall)
-                    if (operation.comment.isNotBlank()) Text(operation.comment)
+                    if (operation.type != DeductionCategory.OTHER.type && operation.comment.isNotBlank()) Text(operation.comment)
                     Row {
                         TextButton(enabled = !busy, onClick = { editing = operation; error = ""; showForm = true }) { Text("Изменить") }
                         TextButton(enabled = !busy, onClick = { deleting = operation; error = "" }) { Text("Удалить") }
@@ -84,10 +85,13 @@ fun MoneyOperationsPanel(shiftId: Long? = null, quickActions: Boolean = false) {
         var type by remember(current?.id) { mutableStateOf(current?.type ?: initialType) }
         var date by remember(current?.id) { mutableStateOf(current?.date ?: LocalDate.now().toString()) }
         var amount by remember(current?.id) { mutableStateOf(current?.let { BigDecimal.valueOf(it.amountMinor, 2).toPlainString() } ?: "") }
-        var comment by remember(current?.id) { mutableStateOf(current?.comment ?: "") }
+        var comment by remember(current?.id) { mutableStateOf(current?.takeIf { it.type != DeductionCategory.OTHER.type }?.comment.orEmpty()) }
+        var otherName by remember(current?.id) { mutableStateOf(current?.takeIf { it.type == DeductionCategory.OTHER.type }?.comment.orEmpty()) }
         var showShiftOptions by remember(current?.id) { mutableStateOf(false) }
-        val accent = if (type == ADVANCE) Color(0xFFFF8A24) else Color(0xFFFF5C5C)
-        val operationName = if (type == ADVANCE) "аванс" else "штраф"
+        val isDeduction = deductionCategory(type) != null
+        var categoryChosen by remember(current?.id) { mutableStateOf(current?.let { deductionCategory(it.type) != null } ?: false) }
+        val accent = operationAccent(type)
+        val operationName = when { type == ADVANCE -> "аванс"; isDeduction -> "доп. вычет"; else -> "штраф" }
         val fmt = DateTimeFormatter.ofPattern("dd.MM.uuuu")
         fun shiftTitle(shift: ShiftEntity) = "Вахта №${numbers[shift.id] ?: "—"}"
         fun shiftPeriod(shift: ShiftEntity): String {
@@ -104,13 +108,28 @@ fun MoneyOperationsPanel(shiftId: Long? = null, quickActions: Boolean = false) {
             text = {
                 Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(ADVANCE to "Аванс", FINE to "Штраф").forEach { (kind, label) ->
-                            val color = if (kind == ADVANCE) Color(0xFFFF8A24) else Color(0xFFFF5C5C)
-                            Surface(modifier = Modifier.weight(1f).selectable(selected = type == kind, enabled = !busy, role = Role.RadioButton, onClick = { type = kind }),
-                                shape = RoundedCornerShape(12.dp), color = if (type == kind) color.copy(alpha = 0.14f) else Color(0xFF272C30),
-                                border = BorderStroke(1.dp, if (type == kind) color else Color(0xFF454A4F))) {
+                        listOf(ADVANCE to "Аванс", DeductionCategory.VEST.type to "Доп. вычет", FINE to "Штраф").forEach { (kind, label) ->
+                            val color = operationAccent(kind)
+                            val selected = if (deductionCategory(kind) != null) isDeduction else type == kind
+                            Surface(modifier = Modifier.weight(1f).selectable(selected = selected, enabled = !busy, role = Role.RadioButton, onClick = {
+                                if (!selected) { type = kind; categoryChosen = false }
+                            }), shape = RoundedCornerShape(12.dp), color = if (selected) color.copy(alpha = 0.14f) else Color(0xFF272C30),
+                                border = BorderStroke(1.dp, if (selected) color else Color(0xFF454A4F))) {
                                 Box(Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                    Text(label, color = if (type == kind) color else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                    Text(label, color = if (selected) color else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, textAlign = TextAlign.Center)
+                                }
+                            }
+                        }
+                    }
+                    if (isDeduction) {
+                        Text("Категория вычета", style = MaterialTheme.typography.titleSmall)
+                        DeductionCategory.entries.chunked(2).forEach { categories ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                categories.forEach { category ->
+                                    FilterChip(modifier = Modifier.weight(1f), enabled = !busy,
+                                        selected = categoryChosen && type == category.type,
+                                        onClick = { type = category.type; categoryChosen = true; error = "" },
+                                        label = { Text(category.title, fontSize = 12.sp) })
                                 }
                             }
                         }
@@ -162,8 +181,15 @@ fun MoneyOperationsPanel(shiftId: Long? = null, quickActions: Boolean = false) {
                         }
                     }
                     if (shifts.isEmpty() && current == null) Text("Сначала создайте вахту", color = MaterialTheme.colorScheme.error)
-                    OutlinedTextField(value = comment, onValueChange = { if (it.length <= 4000) comment = it }, enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(), label = { Text("Комментарий (необязательно)") }, minLines = 2, maxLines = 4)
+                    if (type == DeductionCategory.OTHER.type) {
+                        OutlinedTextField(value = otherName, onValueChange = { if (it.length <= 4000) otherName = it }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Название вычета (необязательно)") },
+                            placeholder = { Text("Например, перчатки") }, singleLine = true,
+                            supportingText = { Text("Это название попадёт в заявление на расчёт вместо «Прочее».") })
+                    } else {
+                        OutlinedTextField(value = comment, onValueChange = { if (it.length <= 4000) comment = it }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Комментарий (необязательно)") }, minLines = 2, maxLines = 4)
+                    }
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -171,13 +197,14 @@ fun MoneyOperationsPanel(shiftId: Long? = null, quickActions: Boolean = false) {
                 if (busy) return@Button
                 val minor = parseOperationMinor(amount)
                 when {
+                    isDeduction && !categoryChosen -> error = "Выберите категорию вычета."
                     minor == null -> error = "Укажите сумму больше нуля, максимум два знака после запятой."
                     !validOperationDate(date) -> error = "Укажите правильную дату ГГГГ-ММ-ДД."
                     (selectedShift == null && !(current != null && current.shiftId == null)) ||
                         (selectedShift != null && shifts.none { it.id == selectedShift }) -> error = "Выберите существующую вахту."
                     else -> {
                         busy = true; error = ""
-                        val operation = MoneyOperationEntity(current?.id ?: 0, selectedShift, date, type, minor, comment.trim())
+                        val operation = MoneyOperationEntity(current?.id ?: 0, selectedShift, date, type, minor, (if (type == DeductionCategory.OTHER.type) otherName else comment).trim())
                         scope.launch {
                             try { dao.saveMoneyOperation(operation); showForm = false; editing = null }
                             catch (e: CancellationException) { throw e }
@@ -206,6 +233,12 @@ fun MoneyOperationsPanel(shiftId: Long? = null, quickActions: Boolean = false) {
             }) { Text("Удалить") } },
             dismissButton = { TextButton(enabled = !busy, onClick = { deleting = null }) { Text("Отмена") } })
     }
+}
+
+private fun operationAccent(type: String): Color = when {
+    type == ADVANCE -> Color(0xFFFF8A24)
+    deductionCategory(type) != null -> Color(0xFFEBC55A)
+    else -> Color(0xFFFF5C5C)
 }
 
 /** Active first, then newest closing date. IDs only break ties; displayed numbers remain unchanged. */

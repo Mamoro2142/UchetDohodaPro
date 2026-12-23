@@ -269,6 +269,7 @@ private fun HomeScreen(
     val currentOperations = operations.filter { activeShift != null && it.shiftId == activeShift.id }
     val advances = financeTotal(currentOperations, ADVANCE)
     val fines = financeTotal(currentOperations, FINE)
+    val deductions = deductionTotal(currentOperations)
 
     val totalIncome = currentDays.sumOf {
         it.calculateIncome()
@@ -366,7 +367,11 @@ private fun HomeScreen(
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text("Остаток к получению: ${money(totalIncome - advances - fines)}", color = MainText)
+                    if (deductions > 0) {
+                        Text("Доп. вычеты: ${money(deductions)}", color = SecondaryText)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text("Остаток к получению: ${money(totalIncome - advances - fines - deductions)}", color = MainText)
                 }
             }
 

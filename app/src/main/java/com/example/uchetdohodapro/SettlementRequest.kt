@@ -18,7 +18,8 @@ internal fun latestClosedShift(shifts: List<ShiftEntity>): ShiftEntity? = shifts
 
 internal fun settlementRequestText(
     shift: ShiftEntity, days: List<WorkDayEntity>, pauses: List<ShiftPauseEntity>, advances: Double,
-    profile: SettlementProfile = SettlementProfile(), today: LocalDate = LocalDate.now()
+    profile: SettlementProfile = SettlementProfile(), today: LocalDate = LocalDate.now(),
+    operations: List<MoneyOperationEntity> = emptyList()
 ): String {
     val fmt = DateTimeFormatter.ofPattern("dd.MM.uuuu")
     val periods = pauses.filter { it.shiftId == shift.id }.sortedBy { it.startDate }
@@ -45,6 +46,11 @@ internal fun settlementRequestText(
         if (profile.includeRestDates) appendLine("Дни выходные: ${weekends.joinToString { it.format(fmt) }.ifEmpty { "нету" }}")
         if (pauseLabels.isNotEmpty()) appendLine("Пауза вахты: ${pauseLabels.joinToString()}")
         appendLine("Авансы: $advanceText")
+        val deductionLines = settlementDeductionLines(shift.id, operations)
+        if (deductionLines.isNotEmpty()) {
+            appendLine("Доп. вычеты:")
+            deductionLines.forEach { appendLine(it) }
+        }
         appendLine(field("ИНН", profile.inn))
         append(field("Номер", profile.number))
     }

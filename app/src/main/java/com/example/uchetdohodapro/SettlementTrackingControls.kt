@@ -58,6 +58,7 @@ internal fun SettlementRequestButton(
     if (shift.isActive) return
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val operations = LocalIncomeSnapshot.current.operations
     val dao = remember(context) { WorkDatabase.getInstance(context).workDao() }
     val scope = rememberCoroutineScope()
     var menu by remember(shift.id) { mutableStateOf(false) }
@@ -85,7 +86,7 @@ internal fun SettlementRequestButton(
     }
     val fmt = remember { DateTimeFormatter.ofPattern("dd.MM.uuuu") }
     fun copyText() {
-        clipboard.setText(AnnotatedString(settlementRequestText(shift, days, pauses, advances, loadSettlementProfile(context))))
+        clipboard.setText(AnnotatedString(settlementRequestText(shift, days, pauses, advances, loadSettlementProfile(context), operations = operations)))
         Toast.makeText(context, "Заявление на расчёт скопировано", Toast.LENGTH_SHORT).show()
     }
     fun openReceipt(event: SettlementEvent, edit: Boolean = false) {

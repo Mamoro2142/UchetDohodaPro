@@ -26,7 +26,8 @@ private val DetailsGreen = Color(0xFF43D17D)
 fun ShiftDetailsScreen(
     shift: ShiftEntity,
     shiftNumber: Int,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onReopen: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
 
@@ -40,6 +41,7 @@ fun ShiftDetailsScreen(
     val shiftOperations = operations.filter { it.shiftId == shift.id }
     val advances = financeTotal(shiftOperations, ADVANCE)
     val fines = financeTotal(shiftOperations, FINE)
+    val deductions = deductionTotal(shiftOperations)
 
     var selectedCalendarDate by remember(shift.id) {
         mutableStateOf(if (shift.isActive) LocalDate.now() else shift.endDate?.let(::parseStoredDate)
@@ -202,8 +204,12 @@ fun ShiftDetailsScreen(
 
         HorizontalDivider()
 
-        Text("Остаток к получению: ${money(totalIncome - advances - fines)}", style = MaterialTheme.typography.titleMedium)
-        if (!shift.isActive) SettlementRequestButton(shift, days, data.pauses, advances, enabled = !saving)
+        if (deductions > 0) Text("Доп. вычеты: ${money(deductions)}")
+        Text("Остаток к получению: ${money(totalIncome - advances - fines - deductions)}", style = MaterialTheme.typography.titleMedium)
+        if (!shift.isActive) {
+            onReopen?.let { ReopenShiftButton(shift, shifts, !saving, it) }
+            SettlementRequestButton(shift, days, data.pauses, advances, enabled = !saving)
+        }
         ShiftMonthCalendar(shift, days, selected = selectedCalendarDate, onSelect = { selectedCalendarDate = it },
             onEdit = { editDay = it; editError = "" }, onAdd = { addDate = it }, today = calendarToday)
         ShiftCalendarSummary(shift, days, today = calendarToday)
