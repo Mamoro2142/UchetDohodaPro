@@ -12,15 +12,16 @@ internal fun personalRecords(days: List<WorkDayEntity>, shifts: List<ShiftEntity
     val incomes = shifts.mapNotNull { shift -> byShift[shift.id]?.takeIf { it.isNotEmpty() }?.let { shift to it.sumOf(WorkDayEntity::calculateIncome) } }
     val best = incomes.maxByOrNull { it.second }
     val fields: List<(WorkDayEntity) -> Double?> = listOf({ it.picks }, { it.weight }, { it.volume }, { it.boxes }, { it.hours })
-    val streak = byShift.values.maxOfOrNull { entries ->
-        val dates = entries.mapNotNull { parseStoredDate(it.date) }.distinct().sorted()
-        var length = 0; var max = 0; var previous: java.time.LocalDate? = null
-        dates.forEach { date ->
-            length = if (previous?.plusDays(1) == date) length + 1 else 1
-            max = maxOf(max, length); previous = date
-        }
-        max
-    } ?: 0
+    // The record is a continuous series of calendar dates, regardless of employment type.
+    val dates = days.mapNotNull { parseStoredDate(it.date) }.distinct().sorted()
+    var length = 0
+    var streak = 0
+    var previous: java.time.LocalDate? = null
+    dates.forEach { date ->
+        length = if (previous?.plusDays(1) == date) length + 1 else 1
+        streak = maxOf(streak, length)
+        previous = date
+    }
     return PersonalRecords(days.maxByOrNull { it.calculateIncome() }, best?.first, best?.second,
         fields.map { field -> days.mapNotNull(field).maxOrNull() }, streak)
 }
