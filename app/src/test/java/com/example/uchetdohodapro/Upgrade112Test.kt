@@ -51,4 +51,50 @@ class Upgrade112Test {
         assertFalse(isNewRecord(next, first))
         assertEquals(0, personalRecords(emptyList(), emptyList()).streak)
     }
+
+    @Test fun streakContinuesFromClosedShiftIntoSideJobs() {
+        val shift = ShiftEntity(1, "2026-12-01", "2026-12-12", false)
+        val days = (1..15).map { day ->
+            WorkDayEntity(id = day.toLong(), date = java.time.LocalDate.of(2026, 12, day).toString(),
+                picks = 1.0, picksRate = 1.0, shiftId = if (day <= 12) 1L else null, isSideJob = day > 12)
+        }
+        val records = personalRecords(days.reversed(), listOf(shift))
+        assertEquals(15, records.streak)
+        assertEquals(12.0, records.bestShiftIncome!!, 0.0)
+        val before = IncomeSnapshot(days.take(14), listOf(shift), emptyList(), emptyList())
+        assertTrue(isNewRecord(before, before.copy(days = days)))
+    }
+
+    @Test fun streakContinuesBetweenDifferentShiftsAndUnassignedDays() {
+        val shifts = listOf(ShiftEntity(1, "2026-12-28", "2026-12-29", false), ShiftEntity(2, "2027-01-01"))
+        val days = listOf(
+            WorkDayEntity(1, "2026-12-28", shiftId = 1),
+            WorkDayEntity(2, "2026-12-29", shiftId = 1),
+            WorkDayEntity(3, "2026-12-30", isSideJob = true),
+            WorkDayEntity(4, "2026-12-31"),
+            WorkDayEntity(5, "2027-01-01", shiftId = 2))
+        assertEquals(5, personalRecords(days, shifts).streak)
+    }
+
+    @Test fun missingDayBreaksStreakAndHistoricalMaximumSurvives() {
+        val days = (1..15).filter { it != 13 }.map { day ->
+            WorkDayEntity(day.toLong(), java.time.LocalDate.of(2026, 12, day).toString(),
+                shiftId = if (day <= 12) 1L else null, isSideJob = day > 12)
+        }
+        val shifts = listOf(ShiftEntity(1, "2026-12-01", "2026-12-12", false))
+        assertEquals(12, personalRecords(days, shifts).streak)
+        val filled = days + WorkDayEntity(16, "2026-12-13", isSideJob = true)
+        assertEquals(15, personalRecords(filled, shifts).streak)
+        assertEquals(12, personalRecords(filled.filterNot { it.id == 16L }, shifts).streak)
+    }
+
+    @Test fun streakDeduplicatesDatesAcrossEmploymentTypesAndIgnoresInvalidDates() {
+        val days = listOf(WorkDayEntity(1, "2026-12-01", shiftId = 1),
+            WorkDayEntity(2, "01.12.2026", isSideJob = true),
+            WorkDayEntity(3, "2026-12-02"), WorkDayEntity(4, "2026-12-02", shiftId = 2),
+            WorkDayEntity(5, "2026-02-30"))
+        assertEquals(2, personalRecords(days, emptyList()).streak)
+        assertEquals(0, personalRecords(listOf(days.last()), emptyList()).streak)
+        assertEquals(0, personalRecords(emptyList(), emptyList()).streak)
+    }
 }
