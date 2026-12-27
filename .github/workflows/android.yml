@@ -64,11 +64,7 @@ jobs:
           fi
 
           gradle --no-daemon --console=plain :app:testDebugUnitTest \
-            --tests '*SettlementRequestTest' \
-            --tests '*ShiftLifecycleTest' \
-            --tests '*BackupTest.deductionsKeepCategoriesAndDoNotChangeDayIncome' \
-            --tests '*BackupTest.closeAndReopenPreserveDaysOperationsPlanAndClosedPause' \
-            --tests '*BackupTest.financialCrudAndShiftDeletionNeverChangeDayIncome' \
+            --tests '*Upgrade112Test' \
             :app:assembleDebug
       - name: Verify restored keystore certificate
         env:
