@@ -48,7 +48,11 @@ internal fun observeGroupCatalog(): GroupCatalog? {
 }
 
 @Composable
-internal fun GroupSettingsPanel() {
+internal fun GroupSettingsPanel(
+    createGroupRequest: Boolean = false,
+    onCreateGroupRequestHandled: () -> Unit = {},
+    animateCreateButton: Boolean = true
+) {
     val catalog = observeGroupCatalog() ?: return
     val context = LocalContext.current
     val dao = remember(context) { WorkDatabase.getInstance(context).workDao() }
@@ -60,6 +64,25 @@ internal fun GroupSettingsPanel() {
     var expandedHistory by remember { mutableStateOf<Set<Long>>(emptySet()) }
     Text("Рабочие группы", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     Text("У каждой группы собственные показатели и ставки.", style = MaterialTheme.typography.bodySmall)
+    val screenVisible = LocalScreenVisible.current
+    fun openNewGroup() {
+        if (busy) return
+        error = ""
+        editing = WorkGroupEntity(0, "", 1, writeRates(List(5) { 0.0 }), null)
+    }
+    // A request from the main tariffs page or the intro opens the existing editor
+    // directly once the retained groups page is actually visible.
+    LaunchedEffect(createGroupRequest, screenVisible, busy) {
+        if (createGroupRequest && screenVisible && !busy) {
+            openNewGroup()
+            onCreateGroupRequestHandled()
+        }
+    }
+    CreateGroupPulseButton(
+        onClick = { openNewGroup() },
+        enabled = !busy,
+        animate = animateCreateButton && editing == null && addingTariff == null
+    )
     catalog.groups.forEach { group -> key(group.id) {
         Card(Modifier.fillMaxWidth().padding(vertical = 5.dp).seasonalCard()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -97,7 +120,6 @@ internal fun GroupSettingsPanel() {
             }
         }
     } }
-    OutlinedButton(onClick = { error = ""; editing = WorkGroupEntity(0, "", 1, writeRates(List(5) { 0.0 }), null) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("+ Создать группу") }
     addingTariff?.let { group -> key(group.id) {
         AddTariffDialog(group, busy, error, onDismiss = { if (!busy) addingTariff = null }, onSave = { name, rate ->
             if (!busy) {
@@ -380,10 +402,19 @@ internal fun GroupIncomePanel(days: List<WorkDayEntity>, includeRecords: Boolean
         }
         sorted.forEachIndexed { index, rows ->
             val sum = rows.sumOf { it.second.income() }
+            val groupDays = uniqueWorkDayCount(rows.map { it.first })
             val name = rows.maxByOrNull { parseStoredDate(it.first.date) ?: LocalDate.MIN }!!.second.name
             HorizontalDivider(); Text(name, color = palette[index % palette.size], fontWeight = FontWeight.Bold)
             Text(formatRubles(sum), color = groupGreen)
-            Text("Смен: ${uniqueWorkDayCount(rows.map { it.first })}" + if (overall > 0 && overall.isFinite()) " · ${String.format(Locale.getDefault(), "%.1f%%", sum / overall * 100)}" else "")
+            Text("Смен: $groupDays" + if (overall > 0 && overall.isFinite()) " · ${String.format(Locale.getDefault(), "%.1f%%", sum / overall * 100)}" else "")
+            if (groupDays > 0) {
+                Text(
+                    "Средний заработок за смену: ${formatRubles(sum / groupDays)}",
+                    color = groupOrange,
+                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
             val byMetric = rows.flatMap { (day, group) -> group.entries().filter { it.value != null }.map { day to it } }.groupBy { it.second.definition.id }
             byMetric.values.forEach { entries ->
                 val label = entries.maxByOrNull { parseStoredDate(it.first.date) ?: LocalDate.MIN }!!.second.definition.name
@@ -398,3 +429,4 @@ internal fun GroupIncomePanel(days: List<WorkDayEntity>, includeRecords: Boolean
         }
     } }
 }
+
